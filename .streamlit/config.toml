@@ -3,27 +3,24 @@
 
 [theme]
 base = "light"
-primaryColor = "#ea5b2e"
+primaryColor = "#c94a20"
 backgroundColor = "#efe6da"
 secondaryBackgroundColor = "#fbf7f0"
 textColor = "#1e1b2e"
 borderColor = "#1e1b2e"
-linkColor = "#2a8fc6"
+linkColor = "#1f6f9c"
 showWidgetBorder = true
 showSidebarBorder = true
 baseRadius = "0.4rem"
 buttonRadius = "0.4rem"
-font = "Quicksand:https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap"
-headingFont = "Quicksand:https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap"
-baseFontWeight = 500
+font = "Quicksand:https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap"
+headingFont = "Quicksand:https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap"
 headingFontWeights = [700, 700, 700, 700, 700, 700]
 
 # Title bars and dialogs use solid colours with dark text, like the reference.
 redColor = "#ea5b2e"
-orangeColor = "#f08a4b"
 yellowColor = "#ecb73a"
 blueColor = "#2a8fc6"
-greenColor = "#4caf7a"
 violetColor = "#f59bab"
 redBackgroundColor = "#ea5b2e"
 orangeBackgroundColor = "#f4a37c"
@@ -31,7 +28,6 @@ yellowBackgroundColor = "#ecb73a"
 blueBackgroundColor = "#2a8fc6"
 greenBackgroundColor = "#8fd1a8"
 violetBackgroundColor = "#f59bab"
-grayBackgroundColor = "#d9cfc3"
 redTextColor = "#1e1b2e"
 orangeTextColor = "#1e1b2e"
 yellowTextColor = "#1e1b2e"
@@ -43,7 +39,7 @@ dataframeBorderColor = "#1e1b2e"
 chartCategoricalColors = ["#2a8fc6", "#ea5b2e", "#ecb73a", "#f59bab", "#4caf7a", "#8a6fd1"]
 
 [theme.sidebar]
-backgroundColor = "#857c82"
+backgroundColor = "#a59ca2"
 secondaryBackgroundColor = "#efe6da"
 textColor = "#1e1b2e"
 borderColor = "#1e1b2e"

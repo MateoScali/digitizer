@@ -30,7 +30,7 @@ ss = st.session_state
 
 def init_state():
     defaults = {
-        "image": None, "original": None, "pixels": None, "image_id": "", "upload_id": None,
+        "image": None, "original": None, "pixels": None, "image_id": "", "csv": None,
         "datasets": [cal.Dataset("Dataset 1", graphing.colour(0))], "active": 0,
         "cal_px": dict.fromkeys(CAL_NAMES), "cal_target": "X1", "corners": [], "ticks": None,
         "mode": MODES[0], "zoom": 1.0, "centre": None, "view": None, "version": 0, "messages": [],
@@ -203,6 +203,19 @@ def pick_target():
     ss.cal_target = ss.cal_pick or ss.cal_target
 
 
+def load_uploaded_image():
+    upload = ss.graph_file
+    if upload is not None:
+        set_image(load_upload(upload.getvalue()), f"Loaded {upload.name}.")
+
+
+def keep_csv():
+    """Remember the CSV so it is still there after visiting other windows."""
+    upload = ss.csv_file
+    if upload is not None:
+        ss.csv = (upload.name, upload.getvalue())
+
+
 def open_window(name):
     ss.window = name
 
@@ -295,13 +308,13 @@ def window(title, colour, icon):
 
 def image_window():
     """photo.jpeg: load a graph and straighten it."""
-    upload = st.file_uploader(
+    # Loading happens in the callback, before the page is drawn, so the new
+    # image shows straight away.
+    st.file_uploader(
         "Open a graph (png, jpg, gif, tiff)", type=["png", "jpg", "jpeg", "gif", "tif", "tiff"],
+        key="graph_file", on_change=load_uploaded_image,
         help="Colour or greyscale. Big photos are shrunk to 2400 px to stay fast.",
     )
-    if upload is not None and upload.file_id != ss.upload_id:
-        ss.upload_id = upload.file_id
-        set_image(load_upload(upload.getvalue()), f"Loaded {upload.name}.")
     st.button("Open the sample graph", icon="🎁", on_click=load_sample, width="stretch")
     if ss.image is None:
         return
@@ -350,8 +363,9 @@ def datasets_window():
     st.slider("Points per trace", 5, 200, key="trace_n", persist_state="page")
 
 
-def export_window(calibration, problem):
+def export_window():
     """export.csv: download the data in the handout's layout."""
+    calibration, problem = current_calibration()
     if calibration is None:
         st.error(problem)
         return
@@ -376,10 +390,10 @@ def info_window(calibration):
     """Information: progress through the job, like a download dialog."""
     placed = sum(p is not None for p in ss.cal_px.values())
     points = sum(len(d.points) for d in ss.datasets)
-    steps = [ss.image is not None, calibration is not None, points > 0]
-    labels = ["open a graph", "calibrate the axes", "click some points", "export the CSV"]
-    done = sum(steps)
-    st.progress(done / 3, text=f"Digitizing… next: {labels[done]}")
+    steps = {"open a graph": ss.image is not None, "calibrate the axes": calibration is not None,
+             "click some points": points > 0}
+    todo = [label for label, done in steps.items() if not done]
+    st.progress(1 - len(todo) / len(steps), text=f"Next: {todo[0]}" if todo else "Ready to export the CSV")
     st.markdown(f"📍 {placed} of 4 calibration points  \n"
                 f"📁 {len(ss.datasets)} datasets · {points} points  \n"
                 f"🔍 zoom {ss.zoom:g}×")
@@ -457,12 +471,14 @@ def csv_windows():
     """csv2graph.exe: turn a CSV into a graph and send it to the viewer."""
     left, right = st.columns([1, 2], gap="medium")
     with left, window("csv2graph.exe", "yellow", "📊"):
-        data = st.file_uploader("Open a CSV", type=["csv"], key="csv_file")
-        if data is None:
+        st.file_uploader("Open a CSV", type=["csv"], key="csv_file", on_change=keep_csv)
+        if ss.csv is None:
             st.caption("Any CSV with numeric columns, or a CSV saved from export.csv.")
             return
+        name, data = ss.csv
+        st.caption(f"Showing {name}")
         try:
-            raw, table = read_csv(data.getvalue())
+            raw, table = read_csv(data)
         except (ValueError, pd.errors.ParserError) as error:  # EmptyDataError is a ValueError
             st.error(f"Could not read that CSV: {error}")
             return
@@ -476,9 +492,10 @@ def csv_windows():
             if len(numeric) < 2:
                 st.error("The CSV needs at least two numeric columns.")
                 return
-            x_col = st.selectbox("X column", numeric)
-            y_cols = st.multiselect("Y columns", [c for c in numeric if c != x_col],
-                                    default=[c for c in numeric if c != x_col][:1])
+            x_col = st.selectbox("X column", numeric, key="csv_x", persist_state="page")
+            others = [c for c in numeric if c != x_col]
+            y_cols = st.multiselect("Y columns", others, default=others[:1], key=f"csv_y-{x_col}",
+                                    persist_state="page")
             if not y_cols:
                 return
             clean = table[[x_col, *y_cols]].dropna()
@@ -520,7 +537,7 @@ WINDOWS = {
     "axes.cfg": ("📐", "yellow", axes_window),
     "datasets": ("📁", "red", datasets_window),
     "export.csv": ("💾", "blue", export_window),
-    "csv2graph.exe": ("📊", "yellow", None),
+    "csv2graph.exe": ("📊", "yellow", None),  # fills the whole page instead (see main)
     "readme.txt": ("📝", "violet", help_window),
 }
 
@@ -547,7 +564,7 @@ def main():
     left, right = st.columns([3, 2], vertical_alignment="center")
     left.title("📈 Plot Digitizer")
     left.caption("Turn any graph into data you can use")
-    calibration, problem = current_calibration()
+    calibration, _ = current_calibration()
     with right, window("Information", "blue", "ℹ️"):
         info_window(calibration)
     show_messages()
@@ -555,27 +572,21 @@ def main():
     if ss.window == "csv2graph.exe":
         csv_windows()
         return
-    if ss.image is None:
-        welcome, readme = st.columns([3, 2], gap="medium")
-        with welcome, window("welcome.exe", "red", "👋"):
-            image_window()
-        with readme, window("readme.txt", "violet", "📝"):
-            help_window()
-        return
-
     big, small = st.columns([2.4, 1], gap="medium")
-    with big:
-        with window("viewer", "blue", "🖥️"):
-            viewer_window()
-        with window(f"table.xls · {active_dataset().name}", "yellow", "🧮"):
-            table_window(calibration)
-    with small:
-        icon, colour, fill = WINDOWS[ss.window]
-        with window(ss.window, colour, icon):
-            if fill is export_window:
-                fill(calibration, problem)
-            else:
-                fill()
+    tool = ss.window
+    if ss.image is None:
+        with big, window("welcome.exe", "red", "👋"):
+            image_window()
+        tool = "readme.txt" if tool == "photo.jpeg" else tool
+    else:
+        with big:
+            with window("viewer", "blue", "🖥️"):
+                viewer_window()
+            with window(f"table.xls · {active_dataset().name}", "yellow", "🧮"):
+                table_window(calibration)
+    icon, colour, fill = WINDOWS[tool]
+    with small, window(tool, colour, icon):
+        fill()
 
 
 main()

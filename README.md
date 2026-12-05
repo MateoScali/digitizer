@@ -21,7 +21,7 @@ Extra features:
   rounded to what one pixel can actually resolve.
 - **Auto-trace:** follows a coloured curve from a single click.
 - **Default-value warning:** you're warned if the calibration values are still the defaults.
-- **CSV to graph tab:** turns a CSV into a graph and can send it to the digitizer already calibrated.
+- **csv2graph window:** turns a CSV into a graph and can send it to the digitizer already calibrated.
 
 ## Files
 

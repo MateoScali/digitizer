@@ -1,4 +1,4 @@
-"""Turn data into graph images with matplotlib (CSV tab and sample graph).
+"""Turn data into graph images with matplotlib (csv2graph window and sample graph).
 
 Because we draw the graph ourselves we know exactly where its ticks are, so
 a graph sent to the digitizer arrives already calibrated.

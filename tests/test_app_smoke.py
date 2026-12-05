@@ -46,9 +46,6 @@ class FakeStreamlit(types.ModuleType):
     def columns(self, spec, **kwargs):
         return [self] * (spec if isinstance(spec, int) else len(spec))
 
-    def tabs(self, names, **kwargs):
-        return [self] * len(names)
-
     def container(self, **kwargs):
         return self
 
@@ -98,8 +95,9 @@ class FakeStreamlit(types.ModuleType):
 
     download_button = button
 
-    def file_uploader(self, *args, **kwargs):
-        return None
+    def file_uploader(self, label, key=None, **kwargs):
+        self.shown.append(("file_uploader", (label,)))
+        return self._value(key)
 
     def data_editor(self, frame, **kwargs):
         self.shown.append(("table", frame))
@@ -160,7 +158,7 @@ def calibrated_sample(fake, run):
 def test_first_run_without_image(app):
     fake, run = app
     run()
-    assert any(name == "file_uploader" or "welcome" in str(args) for name, args in fake.shown)
+    assert ("file_uploader", ("Open a graph (png, jpg, gif, tiff)",)) in fake.shown
 
 
 def test_full_workflow(app):
@@ -262,14 +260,14 @@ def test_image_fixes_clear_points(app):
     assert ss.corners == [] and ss.image is not ss.original
 
 
-def test_csv_tab_send_to_digitizer(app, monkeypatch):
+def test_csv_window_send_to_viewer(app):
     fake, run = app
     table = pd.DataFrame({"t": [1, 2, 3, 4], "a": [1, 4, 9, 16], "b": [2, 3, 4, 5]})
     data = table.to_csv(index=False).encode()
-    upload = types.SimpleNamespace(getvalue=lambda: data, name="d.csv", file_id="1")
-    pick = lambda label, **kw: upload if "CSV" in label else None  # noqa: E731
-    monkeypatch.setattr(fake, "file_uploader", pick, raising=False)
+    fake.session_state.csv_file = types.SimpleNamespace(getvalue=lambda: data, name="d.csv")
     fake.session_state.window = "csv2graph.exe"
+    page = run()
+    page["keep_csv"]()  # what the uploader's on_change does
     page = run()
     images = [args for name, args in fake.shown if name == "image"]
     assert images, "graph should be drawn"
@@ -297,3 +295,13 @@ def test_csv_download_works_without_session_state(app, monkeypatch):
     text = downloads[-1]()
     fake.session_state.update(saved)
     assert text.splitlines()[0] == "Dataset 1,"
+
+
+def test_upload_shows_immediately(app):
+    fake, run = app
+    page = run()
+    png, _ = page["graphing"].plot_series(page["graphing"].sample_series(), "t", "T")
+    fake.session_state.graph_file = types.SimpleNamespace(getvalue=lambda: png, name="g.png")
+    page["load_uploaded_image"]()  # Streamlit runs this callback before the page is drawn
+    run()
+    assert any(name == "canvas" for name, _ in fake.shown)
