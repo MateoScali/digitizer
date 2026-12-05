@@ -17,7 +17,8 @@ font = "Lato:https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&disp
 headingFont = "Lato:https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap"
 headingFontWeights = [900, 900, 700, 700, 700, 700]
 
-# Solid alert and badge colours, like the style guide's alert bars.
+# Solid alert and badge colours, like the style guide's alert bars. Their text is
+# white, so the app never uses coloured text such as :blue[...] on the white page.
 blueColor = "#3f72d9"
 greenColor = "#1b7f53"
 yellowColor = "#e8a800"

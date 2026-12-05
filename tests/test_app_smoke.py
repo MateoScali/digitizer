@@ -34,7 +34,6 @@ class FakeStreamlit(types.ModuleType):
         self.edit = None  # function(frame) -> edited frame, for the data editor
         self.column_config = types.SimpleNamespace(
             TextColumn=lambda label: label, NumberColumn=lambda label: label)
-        self.sidebar = self
 
     # layout
     def __enter__(self):
@@ -84,13 +83,8 @@ class FakeStreamlit(types.ModuleType):
     def toggle(self, label, key=None, **kwargs):
         return self._value(key, False)
 
-    def segmented_control(self, label, options, key=None, **kwargs):
+    def pills(self, label, options, key=None, **kwargs):
         return self._value(key)
-
-    pills = segmented_control
-
-    def radio(self, label, options, **kwargs):
-        return options[0]
 
     def button(self, *args, **kwargs):
         return False
@@ -216,9 +210,9 @@ def test_full_workflow(app):
     _, y = calibration.to_data([ss.datasets[0].points[0]])
     assert y[0] == pytest.approx(5.0)
 
-    # Undo and delete.
-    page["undo_point"]()
-    assert len(ss.datasets[0].points) == 1
+    # Undo brings back the point before the table edit, then delete the set.
+    page["undo"]()
+    assert ss.datasets[0].points == before
     page["delete_dataset"]()
     assert len(ss.datasets) == 1 and ss.datasets[0].name == "Heating"
 
@@ -305,3 +299,22 @@ def test_upload_shows_immediately(app):
     page["load_uploaded_image"]("graph_file-welcome")  # Streamlit runs this callback before the page is drawn
     run()
     assert any(name == "canvas" for name, _ in fake.shown)
+
+
+def test_new_graph_starts_calibrating_and_undo_reverts_a_whole_trace(app):
+    fake, run = app
+    page = run()
+    page["load_sample"]()
+    ss = fake.session_state
+    assert ss.mode == "Calibrate"
+    page = run()
+    ss.mode = "Trace"
+    sample = page["graphing"].sample_series()
+    marks = page["graphing"].plot_series(sample, "Time (min)", "Temperature (°C)")[1]
+    axes = [page["cal"].Axis(n, "Linear", (marks[f"{k}1"][1], marks[f"{k}2"][1]),
+                             (marks[f"{k}1"][0], marks[f"{k}2"][0])) for n, k in (("t", "X"), ("T", "Y"))]
+    pixel = page["cal"].Calibration(*axes).to_pixels([5.0], [0.08 * 5**2 + 1])[0]
+    click(fake, page, pixel)  # a point on the Heating curve (it has no noise)
+    assert len(ss.datasets[0].points) >= 30, ss.messages
+    page["undo"]()
+    assert ss.datasets[0].points == []

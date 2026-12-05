@@ -23,9 +23,9 @@ VIEW_WIDTH = 1100  # pixels of the drawn view; the browser scales it to fit
 CAL_NAMES = ("X1", "X2", "Y1", "Y2")
 # Tool rail: name -> (icon, what a click on the graph does)
 TOOLS = {
-    "Add point": (":material/add_circle:", "Click a marker. It snaps to the centre and goes into"),
+    "Add point": (":material/add_circle:", "Click a point on the graph to add it to"),
     "Trace": (":material/timeline:", "Click once on a coloured curve to fill"),
-    "Calibrate": (":material/my_location:", "Click the tick for"),
+    "Calibrate": (":material/my_location:", "Click the axis tick for"),
     "Fix angle": (":material/crop_rotate:", "Click the four corners of any rectangle (e.g. the plot frame)."),
     "Move view": (":material/zoom_in:", "Click where the zoomed view should be centred."),
 }
@@ -40,7 +40,8 @@ def init_state():
         "image": None, "original": None, "pixels": None, "image_id": "", "csv": None,
         "datasets": [cal.Dataset("Dataset 1", graphing.colour(0))], "active": 0,
         "cal_px": dict.fromkeys(CAL_NAMES), "cal_target": "X1", "corners": [], "ticks": None,
-        "mode": "Add point", "zoom": 1.0, "centre": None, "view": None, "version": 0, "messages": [],
+        "mode": "Add point", "history": [], "zoom": 1.0, "centre": None, "view": None, "version": 0,
+        "messages": [],
         "x_name": "x", "y_name": "y", "x_scale": "Linear", "y_scale": "Linear",
         "snap": True, "rounding": True, "trace_tol": 45, "trace_n": 40, "new_name": "",
         **cal.DEFAULT_VALUES,
@@ -67,6 +68,18 @@ def active_dataset():
     return ss.datasets[ss.active]
 
 
+def remember():
+    """Save the datasets before a change so Undo can bring them back (last 30 changes)."""
+    copy = [cal.Dataset(d.name, d.colour, list(d.points)) for d in ss.datasets]
+    ss.history = [*ss.history[-29:], (copy, ss.active)]
+
+
+def undo():
+    if ss.history:
+        ss.datasets, ss.active = ss.history.pop()
+        ss.version += 1
+
+
 def replace_image(image, note=None):
     """Use a new working image. Pixel positions no longer match, so clear them."""
     had_points = any(d.points for d in ss.datasets) or any(ss.cal_px.values())
@@ -78,6 +91,7 @@ def replace_image(image, note=None):
     ss.zoom, ss.centre = 1.0, None
     for dataset in ss.datasets:
         dataset.points = []
+    ss.history = []  # old pixel positions mean nothing on the new image
     ss.version += 1
     if note:
         say("success", note + (" Points and calibration were cleared." if had_points else ""))
@@ -86,6 +100,7 @@ def replace_image(image, note=None):
 def set_image(image, note):
     ss.original = image
     replace_image(image, note)
+    ss.mode = "Calibrate"  # the first thing to do with a new graph
 
 
 # ------------------------------------------------------------------ cached work
@@ -138,6 +153,7 @@ def handle_click():
     if mode == "Add point":
         if ss.snap:
             x, y = it.snap_to_marker(ss.pixels, x, y, snap_radius())
+        remember()
         dataset.points.append((float(x), float(y)))
         ss.version += 1
     elif mode == "Trace":
@@ -146,6 +162,7 @@ def handle_click():
         except it.DetectionError as error:
             say("warning", str(error))
             return
+        remember()
         dataset.points += found
         ss.version += 1
         say("success", f"Traced {len(found)} points into '{dataset.name}'.")
@@ -158,7 +175,7 @@ def handle_click():
         ss.corners.append((x, y))
         if len(ss.corners) == 4:
             try:
-                replace_image(it.fix_perspective(ss.image, ss.corners), "Perspective fixed.")
+                replace_image(it.fix_perspective(ss.image, ss.corners), "Angle fixed.")
             except ValueError as error:
                 ss.corners = []
                 say("warning", str(error))
@@ -228,6 +245,7 @@ def set_mode(mode):
 
 
 def clear_all_points():
+    remember()
     for dataset in ss.datasets:
         dataset.points = []
     ss.version += 1
@@ -240,18 +258,14 @@ def add_dataset():
     if name in names:
         say("warning", f"There is already a dataset called '{name}'.")
         return
+    remember()
     ss.datasets.append(cal.Dataset(name, graphing.colour(len(names))))
     ss.active, ss.new_name = len(ss.datasets) - 1, ""
     ss.version += 1
 
 
-def undo_point():
-    if active_dataset().points:
-        active_dataset().points.pop()
-        ss.version += 1
-
-
 def delete_dataset():
+    remember()
     if len(ss.datasets) == 1:
         active_dataset().points = []
     else:
@@ -306,8 +320,8 @@ def header(calibration, problem):
     name = f"{ss.image.width} × {ss.image.height} px" if ss.image is not None else "no graph open yet"
     title.caption(f"Turn any graph into data you can use · {name}")
     undo, open_, export = actions.columns(3)
-    undo.button("Undo", icon=":material/undo:", on_click=undo_point, width="stretch",
-                disabled=not active_dataset().points)
+    undo.button("Undo", icon=":material/undo:", on_click=undo, width="stretch", disabled=not ss.history,
+                help="Undoes the last change to your points or datasets.")
     with open_.popover("Open", icon=":material/folder_open:", width="stretch"):
         open_controls("header")
     if calibration is None:
@@ -350,7 +364,7 @@ def tool_hint():
         dataset = active_dataset()
         st.markdown(f"**{ss.mode}** · {hint} {graphing.dot(dataset.colour)} **{dataset.name}**")
     elif ss.mode == "Calibrate":
-        st.markdown(f"**Calibrate** · {hint}")
+        st.markdown(f"**Calibrate** · {hint} **{ss.cal_target}**, then type its value under Axes.")
         ss.cal_pick = ss.cal_target  # the widget only mirrors the stored target
         st.pills("Next calibration point", CAL_NAMES, key="cal_pick", on_change=pick_target,
                  label_visibility="collapsed")
@@ -372,7 +386,7 @@ def graph_card():
         hint, zoom = st.columns([3, 1], vertical_alignment="center")
         with hint:
             tool_hint()
-        zoom.slider("Zoom", 1.0, 8.0, step=0.5, key="zoom", persist_state="page")
+        zoom.slider("Zoom", 1.0, 8.0, step=0.5, key="zoom")
         image = ss.image
         box = it.crop_box(image.size, ss.zoom, ss.centre or (image.width / 2, image.height / 2))
         view = zoomed_view(ss.image_id, box, VIEW_WIDTH, image).copy()
@@ -432,6 +446,7 @@ def apply_table_edits(dataset, calibration, frame, edited):
             st.error(f"Row {index}: that value does not fit this axis scale.")
             return
         points.append(tuple(map(float, pixel)))
+    remember()
     dataset.points = points
     ss.version += 1
     st.rerun()
@@ -445,7 +460,7 @@ def image_section():
         st.button("Auto-straighten", icon=":material/straighten:", on_click=auto_straighten, width="stretch",
                   help="Finds tilts up to 45°, even on unevenly lit photos.")
         left, right = st.columns([3, 2], vertical_alignment="bottom")
-        left.number_input("Rotate by (°)", -45.0, 45.0, 0.0, 0.5, key="manual_angle", persist_state="page")
+        left.number_input("Rotate by (°)", -45.0, 45.0, 0.0, 0.5, key="manual_angle")
         right.button("Rotate", on_click=manual_rotate, width="stretch")
         st.caption("Photo taken at an angle? Use the Fix angle tool.")
         st.button("Undo all image fixes", on_click=undo_fixes, width="stretch")
@@ -454,16 +469,15 @@ def image_section():
 def axes_section(calibration):
     placed = sum(p is not None for p in ss.cal_px.values())
     status = "calibrated ✓" if calibration else f"{placed} of 4 points"
-    with st.expander(f"Axes · {status}", icon=":material/straighten:", key="panel-axes",
-                     expanded=calibration is None):
+    with st.expander(f"Axes · {status}", icon=":material/square_foot:", key="panel-axes", expanded=True):
         left, right = st.columns(2)
         for column, axis in zip((left, right), ("x", "y")):
-            column.text_input(f"{axis.upper()} axis name", key=f"{axis}_name", persist_state="page")
+            column.text_input(f"{axis.upper()} axis name", key=f"{axis}_name")
             column.selectbox(f"{axis.upper()} scale", list(cal.SCALES), key=f"{axis}_scale",
-                             persist_state="page")
+                            )
             for name in (f"{axis.upper()}1", f"{axis.upper()}2"):
                 mark = "✓" if ss.cal_px[name] else "·"
-                column.text_input(f"{name} value {mark}", key=name, persist_state="page")
+                column.text_input(f"{name} value {mark}", key=name)
         st.caption("✓ = clicked on the graph. Use the Calibrate tool to click them.")
         st.button("Find the axes for me", icon=":material/auto_fix_high:", on_click=auto_detect_axes,
                   width="stretch")
@@ -475,10 +489,10 @@ def datasets_section():
                      expanded=True):
         for dataset in ss.datasets:
             st.markdown(f"{graphing.dot(dataset.colour)} **{dataset.name}** · {len(dataset.points)} pts")
-        st.selectbox("Clicks go into", range(len(ss.datasets)), key="active", persist_state="page",
+        st.selectbox("Clicks go into", range(len(ss.datasets)), key="active",
                      format_func=lambda i: f"{graphing.dot(ss.datasets[i].colour)} {ss.datasets[i].name}")
         left, right = st.columns([3, 2], vertical_alignment="bottom")
-        left.text_input("New dataset", key="new_name", persist_state="page",
+        left.text_input("New dataset", key="new_name",
                         placeholder=f"Dataset {len(ss.datasets) + 1}")
         right.button("Add", on_click=add_dataset, width="stretch", type="primary")
         left, right = st.columns(2)
@@ -490,10 +504,10 @@ def clicking_section():
     snap, rounding = ("on" if ss[k] else "off" for k in ("snap", "rounding"))
     with st.expander(f"Clicking · snap {snap}, round {rounding}", icon=":material/ads_click:",
                      key="panel-click"):
-        st.toggle("Snap to marker centres", key="snap", persist_state="page")
-        st.toggle("Round to pixel precision", key="rounding", persist_state="page")
-        st.slider("Trace colour tolerance", 10, 150, key="trace_tol", persist_state="page")
-        st.slider("Points per trace", 5, 200, key="trace_n", persist_state="page")
+        st.toggle("Snap to marker centres", key="snap")
+        st.toggle("Round to pixel precision", key="rounding")
+        st.slider("Trace colour tolerance", 10, 150, key="trace_tol")
+        st.slider("Points per trace", 5, 200, key="trace_n")
 
 
 def csv_section():
@@ -522,7 +536,7 @@ def csv_section():
             x_col = st.selectbox("X column", numeric, key="csv_x", persist_state="page")
             others = [c for c in numeric if c != x_col]
             y_cols = st.multiselect("Y columns", others, default=others[:1], key=f"csv_y-{x_col}",
-                                    persist_state="page")
+                                    persist_state="page")  # keeps the choice while the panel is closed
             if not y_cols:
                 return
             clean = table[[x_col, *y_cols]].dropna()
@@ -546,7 +560,7 @@ def status_box(calibration, problem):
     if ss.image is None:
         st.info("Step 1: open a graph.")
     elif calibration is None:
-        st.info(f"Step 2: calibrate. {problem}")
+        st.info(f"Step 2: with the Calibrate tool click X1, X2, Y1 and Y2, then type their values. {problem}")
     elif using_defaults():
         st.warning("The axis values are still the defaults (0, 1, 0, 1). Type the real tick values.")
     elif points == 0:
