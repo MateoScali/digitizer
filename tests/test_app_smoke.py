@@ -387,3 +387,35 @@ def test_unfinished_calibration_does_not_lock(app):
     page, _ = calibrated_sample(fake, run)  # values still the defaults 0 and 1
     page["set_mode"]("Add point")
     assert not fake.session_state.cal_locked
+
+
+def test_lock_only_when_moving_on_to_add_point(app):
+    fake, run = app
+    page, _ = calibrated_sample(fake, run)
+    ss = fake.session_state
+    for name, value in (("X1", "0"), ("X2", "10"), ("Y1", "0"), ("Y2", "8")):
+        ss[name] = value
+    page = run()
+    for mode in ("Move view", "Fix angle"):
+        ss.mode = "Calibrate"
+        page["set_mode"](mode)
+        assert not ss.cal_locked, mode  # zooming or fixing the image mid-calibration doesn't lock
+    ss.mode = "Fix angle"
+    page["lock_calibration"]()  # the Lock button from Fix angle moves you to Add point
+    assert ss.cal_locked and ss.mode == "Add point"
+    ss.mode = "Fix angle"  # even if Fix angle were somehow active, clicks can't wipe a locked calibration
+    for corner in [(80, 40), (800, 50), (810, 490), (70, 500)]:
+        click(fake, page, corner)
+    assert ss.cal_locked and all(ss.cal_px.values())
+
+
+def test_skewed_calibration_does_not_lock(app):
+    fake, run = app
+    page, _ = calibrated_sample(fake, run)
+    ss = fake.session_state
+    for name, value in (("X1", "0"), ("X2", "10"), ("Y1", "0"), ("Y2", "8")):
+        ss[name] = value
+    ss.cal_px["X1"] = (440.0, 200.0)  # X1 up on a curve
+    page = run()
+    page["set_mode"]("Add point")
+    assert not ss.cal_locked

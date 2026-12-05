@@ -166,6 +166,8 @@ def handle_click():
         missing = [n for n in CAL_NAMES if ss.cal_px[n] is None]
         ss.cal_target = missing[0] if missing else CAL_NAMES[(CAL_NAMES.index(name) + 1) % 4]
     elif mode == "Fix angle":
+        if ss.cal_locked:
+            return
         ss.corners.append((x, y))
         if len(ss.corners) == 4:
             try:
@@ -242,20 +244,20 @@ def keep_csv():
 
 
 def set_mode(mode):
-    if ss.mode == "Calibrate" and mode != "Calibrate" and calibration_ready():
-        lock_calibration()  # leaving a finished calibration locks it
+    if ss.mode == "Calibrate" and mode == "Add point" and calibration_ready():
+        lock_calibration()  # moving on to adding points locks a finished calibration
     ss.mode = mode
     ss.corners = []  # half-finished perspective corners would surprise the user later
 
 
 def calibration_ready():
     calibration, _ = current_calibration()
-    return calibration is not None and not default_axes()
+    return calibration is not None and not default_axes() and abs(calibration.axis_angle - 90) <= 15
 
 
 def lock_calibration():
     ss.cal_locked = True
-    if ss.mode == "Calibrate":
+    if ss.mode in ("Calibrate", "Fix angle"):
         ss.mode = "Add point"
     say("success", "Calibration locked. Press Edit calibration under Axes to change it.")
 
@@ -522,7 +524,7 @@ def axes_section(calibration):
                       type="primary", help="Stops the calibration being changed by accident.")
         left, right = st.columns(2)
         for column, axis in zip((left, right), ("x", "y")):
-            column.text_input(f"{axis.upper()} axis name", key=f"{axis}_name", disabled=locked)
+            column.text_input(f"{axis.upper()} axis name", key=f"{axis}_name")  # names don't move points
             column.selectbox(f"{axis.upper()} scale", list(cal.SCALES), key=f"{axis}_scale", disabled=locked)
             for name in (f"{axis.upper()}1", f"{axis.upper()}2"):
                 mark = "✓" if ss.cal_px[name] else "·"
@@ -615,8 +617,10 @@ def status_box(calibration, problem):
         st.warning(f"{names} still have the starting values 0 and 1. Type the values of the ticks you "
                    "clicked (if they really are 0 and 1, type 0.0 and 1.0). The grid appears after that.")
     elif abs(calibration.axis_angle - 90) > 15:
+        fix = " Press Edit calibration under Axes to fix it." if ss.cal_locked else ""
         st.warning(f"The X1–X2 line and the Y1–Y2 line are {calibration.axis_angle:.0f}° apart, not about "
-                   "90°. Check that X1 and X2 are ticks on the x axis and Y1 and Y2 are ticks on the y axis.")
+                   "90°. Check that X1 and X2 are ticks on the x axis and Y1 and Y2 are ticks on the y axis."
+                   f"{fix}")
     elif not ss.cal_locked:
         st.info("Calibration looks done. Press Lock calibration under Axes (or just pick Add point).")
     elif points == 0:
