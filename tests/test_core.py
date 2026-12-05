@@ -57,7 +57,7 @@ def test_other_scales_round_trip(scale, values):
 
 def test_date_axis_parsing_and_format():
     seconds = cal.parse_value("2024-03-01", cal.DATE)
-    assert cal.format_value(seconds, cal.DATE).startswith("2024-03-01")
+    assert cal.format_values([seconds], cal.DATE)[0].startswith("2024-03-01")
 
 
 @pytest.mark.parametrize("axis, message", [
@@ -220,3 +220,40 @@ def test_crop_box_stays_inside():
 def test_order_corners():
     ordered = it.order_corners([(10, 90), (90, 10), (10, 10), (90, 90)])
     assert ordered.tolist() == [[10, 10], [90, 10], [90, 90], [10, 90]]
+
+
+# ------------------------------------------------------------------ regressions found in review
+
+
+def test_squared_scale_keeps_sign():
+    axis = cal.Axis("v", "Squared", (-2.0, -1.0), ((0, 0), (100, 0)))
+    assert axis.from_fraction(axis.to_fraction([-1.58])) == pytest.approx([-1.58])
+
+
+def test_export_keeps_full_precision():
+    x_axis = cal.Axis("x", "Linear", (1_000_000, 1_001_000), ((0, 0), (1000, 0)))
+    y_axis = cal.Axis("y", "Linear", (0, 1), ((0, 100), (0, 0)))
+    c = cal.Calibration(x_axis, y_axis)
+    rows = list(csv.reader(io.StringIO(cal.export_csv([cal.Dataset("A", "#fff", [(523, 50)])], c))))
+    assert float(rows[2][0]) == 1_000_523
+
+
+def test_rounding_survives_infinite_neighbour():
+    x_axis = cal.Axis("x", "Reciprocal (1/v)", (1.0, 2.0), ((0, 0), (100, 0)))
+    y_axis = cal.Axis("y", "Linear", (0, 1), ((0, 100), (0, 0)))
+    x, _ = cal.Calibration(x_axis, y_axis).rounded_data([[199, 50], [50, 50]])
+    assert x[1] == pytest.approx(4 / 3, abs=0.01)
+
+
+def test_short_log_axis_still_calibrates():
+    _, marks = graphing.plot_series([("s", (1, 2, 3), (2, 5, 8))], "x", "y", y_log=True)
+    assert marks["Y1"][0] != marks["Y2"][0]
+
+
+@pytest.mark.parametrize("corners", [
+    [(0, 0), (100, 0), (100, 100), (50, 50)],
+    [(0, 0), (100, 0), (0, 100), (1, 99)],
+])
+def test_perspective_rejects_folded_quads(corners):
+    with pytest.raises(ValueError):
+        it.fix_perspective(grid_image(), corners)

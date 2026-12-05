@@ -46,7 +46,7 @@ class FakeStreamlit(types.ModuleType):
     def columns(self, spec, **kwargs):
         return [self] * (spec if isinstance(spec, int) else len(spec))
 
-    def tabs(self, names):
+    def tabs(self, names, **kwargs):
         return [self] * len(names)
 
     def container(self, **kwargs):
@@ -157,7 +157,8 @@ def calibrated_sample(fake, run):
 def test_first_run_without_image(app):
     fake, run = app
     run()
-    assert ("info", ("Upload a graph in the sidebar, try the sample graph, or make one in the CSV tab.",)) in fake.shown
+    infos = [args[0] for name, args in fake.shown if name == "info"]
+    assert any(text.startswith("Upload a graph") for text in infos)
 
 
 def test_full_workflow(app):
@@ -260,15 +261,34 @@ def test_image_fixes_clear_points(app):
 
 def test_csv_tab_send_to_digitizer(app, monkeypatch):
     fake, run = app
-    data = pd.DataFrame({"t": [1, 2, 3, 4], "a": [1, 4, 9, 16], "b": [2, 3, 4, 5]}).to_csv(index=False).encode()
+    table = pd.DataFrame({"t": [1, 2, 3, 4], "a": [1, 4, 9, 16], "b": [2, 3, 4, 5]})
+    data = table.to_csv(index=False).encode()
     upload = types.SimpleNamespace(getvalue=lambda: data, name="d.csv", file_id="1")
-    monkeypatch.setattr(fake, "file_uploader", lambda label, **kw: upload if "CSV" in label else None, raising=False)
+    pick = lambda label, **kw: upload if "CSV" in label else None  # noqa: E731
+    monkeypatch.setattr(fake, "file_uploader", pick, raising=False)
     page = run()
     images = [args for name, args in fake.shown if name == "image"]
     assert images, "graph should be drawn"
-    png, marks = page["make_graph"]((("a", (1, 2, 3, 4), (1, 4, 9, 16)),), "t", "a", False, False, "Lines")
+    series = (("a", (1, 2, 3, 4), (1, 4, 9, 16)),)
+    png, marks = page["make_graph"](series, "t", "a", False, False, "Lines")
     page["send_to_digitizer"](png, marks, "t", "a", False, False)
     calibration, problem = page["current_calibration"]()
     assert problem is None
     x, y = calibration.to_data([marks["X2"][0]])
     assert x[0] == pytest.approx(marks["X2"][1])
+
+
+def test_csv_download_works_without_session_state(app, monkeypatch):
+    """Streamlit builds deferred downloads on another thread with no session state."""
+    fake, run = app
+    page, truth = calibrated_sample(fake, run)
+    downloads = []
+    record = lambda label, data, **kw: downloads.append(data)  # noqa: E731
+    monkeypatch.setattr(fake, "download_button", record, raising=False)
+    fake.session_state.mode = "Add points"
+    run()
+    saved = dict(fake.session_state)
+    fake.session_state.clear()  # what the download thread sees
+    text = downloads[-1]()
+    fake.session_state.update(saved)
+    assert text.splitlines()[0] == "Dataset 1,"

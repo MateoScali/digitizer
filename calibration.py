@@ -20,7 +20,7 @@ SCALES = {
     "Log": (np.log10, lambda u: 10.0**u),
     "Reciprocal (1/v)": (np.reciprocal, np.reciprocal),
     "Square root": (np.sqrt, np.square),
-    "Squared": (np.square, np.sqrt),
+    "Squared": (lambda v: np.sign(v) * np.square(v), lambda u: np.sign(u) * np.sqrt(np.abs(u))),
     DATE: (lambda v: v, lambda u: u),  # dates are stored as seconds since 1970
 }
 
@@ -42,11 +42,11 @@ def parse_value(text, scale):
     return float(text)
 
 
-def format_value(value, scale):
-    """Show a value the way the user would type it."""
+def format_values(values, scale):
+    """Show values the way the user would type them (all at once: fast for dates)."""
     if scale == DATE:
-        return pd.to_datetime(value, unit="s").strftime("%Y-%m-%d %H:%M:%S")
-    return f"{value:g}"
+        return list(pd.to_datetime(np.asarray(values, float), unit="s").strftime("%Y-%m-%d %H:%M:%S"))
+    return [f"{v:.15g}" for v in values]  # 15 digits: never loses precision
 
 
 @dataclass
@@ -82,7 +82,8 @@ class Axis:
         """Fraction of the way from point 1 to point 2 -> data values."""
         forward, inverse = SCALES[self.scale]
         u1, u2 = forward(np.asarray(self.values, float))
-        return inverse(u1 + np.asarray(fraction, float) * (u2 - u1))
+        with np.errstate(divide="ignore", invalid="ignore"):  # off-scale points become inf/nan
+            return inverse(u1 + np.asarray(fraction, float) * (u2 - u1))
 
 
 class Calibration:
@@ -129,8 +130,10 @@ class Calibration:
                 results.append(np.round(values))
                 continue
             change = np.maximum(*(np.abs(step[i] - values) for step in steps))
-            digits = [int(-np.floor(np.log10(c))) if c > 0 else 6 for c in change]
-            results.append(np.array([round(v, d) for v, d in zip(values, digits)]))
+            with np.errstate(divide="ignore", invalid="ignore"):
+                good = np.isfinite(change) & (change > 0)
+                digits = np.where(good, -np.floor(np.log10(np.where(good, change, 1))), 6).astype(int)
+            results.append(np.array([round(v, d) if np.isfinite(v) else v for v, d in zip(values, digits)]))
         return results[0], results[1]
 
 
@@ -164,10 +167,7 @@ def export_csv(datasets, calibration, rounding=True):
         xs, ys = dataset_values(dataset, calibration, rounding)
         names += [dataset.name, ""]
         labels += [x_axis.name, y_axis.name]
-        columns += [
-            [format_value(v, x_axis.scale) for v in xs],
-            [format_value(v, y_axis.scale) for v in ys],
-        ]
+        columns += [format_values(xs, x_axis.scale), format_values(ys, y_axis.scale)]
     n_rows = max((len(c) for c in columns), default=0)
     rows = [[c[i] if i < len(c) else "" for c in columns] for i in range(n_rows)]
     buffer = io.StringIO()

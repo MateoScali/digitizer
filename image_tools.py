@@ -38,12 +38,6 @@ def load_image(data):
     return image
 
 
-def to_png_bytes(image):
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    return buffer.getvalue()
-
-
 def grey(image, max_side=None):
     """Greyscale float array (0-255), optionally shrunk. Returns (array, scale)."""
     small = image.convert("L")
@@ -114,12 +108,13 @@ def fix_perspective(image, corners, margin=0.15):
     A margin around the rectangle is kept so tick labels stay visible.
     """
     tl, tr, br, bl = quad = order_corners(corners)
+    edges = np.roll(quad, -1, axis=0) - quad
+    turns = edges[:, 0] * np.roll(edges, -1, axis=0)[:, 1] - edges[:, 1] * np.roll(edges, -1, axis=0)[:, 0]
+    convex = np.all(turns > 0) or np.all(turns < 0)
+    if not convex or np.linalg.norm(edges, axis=1).min() < 10:
+        raise ValueError("Those four corners do not make a clear rectangle; try again.")
     width = (np.linalg.norm(tr - tl) + np.linalg.norm(br - bl)) / 2
     height = (np.linalg.norm(bl - tl) + np.linalg.norm(br - tr)) / 2
-    (ax, ay), (bx, by) = br - tl, tr - bl
-    area = 0.5 * abs(ax * by - ay * bx)  # half the cross product of the diagonals
-    if min(width, height) < 10 or area < 0.3 * width * height:
-        raise ValueError("Those four corners do not make a clear rectangle; try again.")
     mx, my = margin * width, margin * height
     target = [(mx, my), (mx + width, my), (mx + width, my + height), (mx, my + height)]
     size = (round(width + 2 * mx), round(height + 2 * my))
@@ -145,31 +140,28 @@ def otsu_threshold(g):
 
 def longest_runs(mask):
     """For each row of a boolean array: (length, start column) of its longest True run."""
-    edges = np.diff(np.pad(mask.astype(np.int8), ((0, 0), (1, 1))), axis=1)
-    rows, starts = np.nonzero(edges == 1)
-    _, ends = np.nonzero(edges == -1)
-    lengths = ends - starts
-    best_len = np.zeros(mask.shape[0], int)
-    best_start = np.zeros(mask.shape[0], int)
-    order = np.lexsort((lengths, rows))  # by row, then length: last one per row is longest
-    last = np.r_[rows[order][1:] != rows[order][:-1], True] if len(order) else []
-    keep = order[last]
-    best_len[rows[keep]] = lengths[keep]
-    best_start[rows[keep]] = starts[keep]
-    return best_len, best_start
+    lengths = np.zeros(mask.shape[0], int)
+    starts = np.zeros(mask.shape[0], int)
+    for i, row in enumerate(mask):
+        edges = np.diff(np.concatenate(([0], row.astype(np.int8), [0])))
+        run_starts, run_ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+        if len(run_starts):
+            best = np.argmax(run_ends - run_starts)
+            lengths[i], starts[i] = run_ends[best] - run_starts[best], run_starts[best]
+    return lengths, starts
 
 
-def find_line(lengths, minimum, pick):
-    """Index range (first, last) of the thick line chosen by `pick` (min or max)."""
+def find_line(lengths, minimum, from_end):
+    """(first, last) index of a thick line: the last long run if from_end, else the first."""
     candidates = np.flatnonzero(lengths >= minimum)
     if len(candidates) == 0:
         return None
-    i = pick(candidates)
-    step = 1 if pick is min else -1
-    j = i
-    while 0 <= j + step < len(lengths) and lengths[j + step] >= minimum:
-        j += step
-    return (min(i, j), max(i, j))
+    first = last = candidates[-1] if from_end else candidates[0]
+    while first > 0 and lengths[first - 1] >= minimum:
+        first -= 1
+    while last < len(lengths) - 1 and lengths[last + 1] >= minimum:
+        last += 1
+    return (first, last)
 
 
 def tick_centres(band, span):
@@ -197,8 +189,8 @@ def detect_axes(image):
         raise DetectionError("The image is too dark, busy or low-contrast to find the axes safely.")
     row_len, row_start = longest_runs(dark)
     col_len, col_start = longest_runs(dark.T)
-    x_rows = find_line(row_len, 0.4 * w, max)  # lowest long horizontal line
-    y_cols = find_line(col_len, 0.4 * h, min)  # left-most long vertical line
+    x_rows = find_line(row_len, 0.4 * w, from_end=True)  # lowest long horizontal line
+    y_cols = find_line(col_len, 0.4 * h, from_end=False)  # left-most long vertical line
     if x_rows is None or y_cols is None:
         raise DetectionError("No long, straight axis lines found. Try straightening the image first.")
     x_row, y_col = x_rows[1], y_cols[0]
@@ -212,10 +204,10 @@ def detect_axes(image):
     x_span = (row_start[x_row], row_start[x_row] + row_len[x_row])
     y_span = (col_start[y_col], col_start[y_col] + col_len[y_col])
     # Prefer ticks outside the plot (below / left); fall back to inside ticks.
-    x_ticks = tick_centres(dark[x_rows[1] + 1 : x_rows[1] + 1 + tick, slice(*x_span)], x_span)
+    x_ticks = tick_centres(dark[x_row + 1 : x_row + 1 + tick, slice(*x_span)], x_span)
     if len(x_ticks) < 2:
         x_ticks = tick_centres(dark[max(x_rows[0] - tick, 0) : x_rows[0], slice(*x_span)], x_span)
-    y_ticks = tick_centres(dark[slice(*y_span), max(y_cols[0] - tick, 0) : y_cols[0]].T, y_span)
+    y_ticks = tick_centres(dark[slice(*y_span), max(y_col - tick, 0) : y_col].T, y_span)
     if len(y_ticks) < 2:
         y_ticks = tick_centres(dark[slice(*y_span), y_cols[1] + 1 : y_cols[1] + 1 + tick].T, y_span)
     # Ticks sitting on the other axis (the corner) are not useful.
@@ -262,7 +254,6 @@ def snap_to_tick(point, ticks, axis, tolerance=12):
 
 def nearest_true(mask, x, y, radius):
     """(x, y) of the True pixel in `mask` closest to (x, y), or None if none nearby."""
-    h, w = mask.shape
     x0, y0 = max(int(x) - radius, 0), max(int(y) - radius, 0)
     ys, xs = np.nonzero(mask[y0 : int(y) + radius + 1, x0 : int(x) + radius + 1])
     if len(xs) == 0:
@@ -304,8 +295,9 @@ def trace_curve(pixels, x, y, tolerance=45, n_points=40):
     """
     h, w, _ = pixels.shape
     xi, yi = int(np.clip(x, 1, w - 2)), int(np.clip(y, 1, h - 2))
-    colour = pixels[yi - 1 : yi + 2, xi - 1 : xi + 2].reshape(-1, 3).mean(axis=0)
-    mask = np.linalg.norm(pixels.astype(np.float32) - colour, axis=2) < tolerance
+    colour = pixels[yi - 1 : yi + 2, xi - 1 : xi + 2].reshape(-1, 3).mean(axis=0).round().astype(np.int32)
+    difference = pixels.astype(np.int32) - colour  # int32 is much faster than floats here
+    mask = (difference**2).sum(axis=2) < tolerance**2
     hit = nearest_true(mask, x, y, 6)
     if hit is None:
         raise DetectionError("No curve found under the click. Click right on the line.")

@@ -15,6 +15,11 @@ PALETTE = ["#5b7cfa", "#a35cff", "#ff5a6e", "#22c1ee", "#ffa53d", "#3ddc97", "#f
 DPI = 110
 
 
+def colour(i):
+    """Colour for the i-th dataset (the palette repeats)."""
+    return PALETTE[i % len(PALETTE)]
+
+
 def plot_series(series, x_label, y_label, x_log=False, y_log=False, style="Lines and markers"):
     """Draw [(name, x, y), ...] on one graph.
 
@@ -24,8 +29,8 @@ def plot_series(series, x_label, y_label, x_log=False, y_log=False, style="Lines
     fig, ax = plt.subplots(figsize=(8, 5), dpi=DPI)
     line = {"Lines": "-", "Markers": "none", "Lines and markers": "-"}[style]
     marker = None if style == "Lines" else "o"
-    for (name, x, y), colour in zip(series, PALETTE * 4):
-        ax.plot(x, y, linestyle=line, marker=marker, markersize=5, color=colour, label=name)
+    for i, (name, x, y) in enumerate(series):
+        ax.plot(x, y, linestyle=line, marker=marker, markersize=5, color=colour(i), label=name)
     ax.set_xscale("log" if x_log else "linear")
     ax.set_yscale("log" if y_log else "linear")
     ax.set_xlabel(x_label)
@@ -40,8 +45,13 @@ def plot_series(series, x_label, y_label, x_log=False, y_log=False, style="Lines
         low, high = sorted(limits)
         return [t for t in ticks if low <= t <= high]
 
+    # Use the outermost ticks; on a short log axis use the axis ends instead.
     x_ticks = ticks_inside(ax.get_xticks(), ax.get_xlim())
     y_ticks = ticks_inside(ax.get_yticks(), ax.get_ylim())
+    if len(x_ticks) < 2:
+        x_ticks = sorted(ax.get_xlim())
+    if len(y_ticks) < 2:
+        y_ticks = sorted(ax.get_ylim())
     # Put the calibration marks on the axis lines (bottom and left edges).
     x_edge, y_edge = min(ax.get_xlim()), min(ax.get_ylim())
     calibration = {}
