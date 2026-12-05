@@ -21,6 +21,7 @@ Extra features:
   (automatic spacing, or type your own like 10 or 20), so you can see the calibration is right.
 - **Tick snapping and rounding:** calibration clicks snap to detected ticks, and values are
   rounded to what one pixel can actually resolve.
+- **Calibration lock:** once calibrated it can't change by accident until you press Edit calibration.
 - **Default-value warning:** you're warned if the calibration values are still the defaults.
 - **Graph from CSV panel:** turns a CSV into a graph and can send it to the digitizer already calibrated.
 

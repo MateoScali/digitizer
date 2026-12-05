@@ -361,3 +361,29 @@ def test_drag_moves_the_zoomed_view(app):
     page["handle_click"]()
     assert ss.centre == pytest.approx((ss.view["box"][0] + 10 / ss.view["scale"],
                                        ss.view["box"][1] + 10 / ss.view["scale"]))
+
+
+def test_calibration_locks_and_needs_edit_to_change(app):
+    fake, run = app
+    page, truth = calibrated_sample(fake, run)
+    ss = fake.session_state
+    for name, value in (("X1", "0"), ("X2", "10"), ("Y1", "0"), ("Y2", "8")):
+        ss[name] = value
+    page = run()
+    page["set_mode"]("Add point")  # leaving Calibrate with a finished calibration locks it
+    assert ss.cal_locked and ss.mode == "Add point"
+    before = dict(ss.cal_px)
+    ss.mode = "Calibrate"  # even if the mode were Calibrate, clicks change nothing while locked
+    click(fake, page, (100, 100))
+    assert ss.cal_px == before
+    page["unlock_calibration"]()
+    assert not ss.cal_locked and ss.mode == "Calibrate"
+    click(fake, page, (100, 100))
+    assert ss.cal_px != before
+
+
+def test_unfinished_calibration_does_not_lock(app):
+    fake, run = app
+    page, _ = calibrated_sample(fake, run)  # values still the defaults 0 and 1
+    page["set_mode"]("Add point")
+    assert not fake.session_state.cal_locked

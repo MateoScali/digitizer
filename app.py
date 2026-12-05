@@ -44,7 +44,7 @@ def init_state():
         "messages": [],
         "x_name": "x", "y_name": "y", "x_scale": "Linear", "y_scale": "Linear",
         "rounding": True, "new_name": "",
-        "show_grid": True, "grid_x": None, "grid_y": None,
+        "show_grid": True, "grid_x": None, "grid_y": None, "cal_locked": False,
         **cal.DEFAULT_VALUES,
     }
     for key, value in defaults.items():
@@ -89,6 +89,7 @@ def replace_image(image, note=None):
     ss.image_id = uuid.uuid4().hex  # unique across sessions (the view cache is shared)
     ss.cal_px = dict.fromkeys(CAL_NAMES)
     ss.cal_target, ss.corners, ss.ticks = "X1", [], None
+    ss.cal_locked = False
     ss.zoom, ss.centre = 1.0, None
     for dataset in ss.datasets:
         dataset.points = []
@@ -158,6 +159,8 @@ def handle_click():
         dataset.points.append((float(x), float(y)))
         ss.version += 1
     elif mode == "Calibrate":
+        if ss.cal_locked:
+            return
         name = ss.cal_target or "X1"
         ss.cal_px[name] = tuple(map(float, it.snap_to_tick((x, y), ss.ticks, name[0])))
         missing = [n for n in CAL_NAMES if ss.cal_px[n] is None]
@@ -239,8 +242,27 @@ def keep_csv():
 
 
 def set_mode(mode):
+    if ss.mode == "Calibrate" and mode != "Calibrate" and calibration_ready():
+        lock_calibration()  # leaving a finished calibration locks it
     ss.mode = mode
     ss.corners = []  # half-finished perspective corners would surprise the user later
+
+
+def calibration_ready():
+    calibration, _ = current_calibration()
+    return calibration is not None and not default_axes()
+
+
+def lock_calibration():
+    ss.cal_locked = True
+    if ss.mode == "Calibrate":
+        ss.mode = "Add point"
+    say("success", "Calibration locked. Press Edit calibration under Axes to change it.")
+
+
+def unlock_calibration():
+    ss.cal_locked = False
+    ss.mode = "Calibrate"
 
 
 def clear_all_points():
@@ -280,6 +302,7 @@ def send_to_digitizer(png, calibration_points, x_label, y_label, x_log, y_log):
     ss.x_name, ss.y_name = x_label, y_label
     ss.x_scale, ss.y_scale = ("Log" if x_log else "Linear"), ("Log" if y_log else "Linear")
     ss.mode = "Add point"
+    ss.cal_locked = True
 
 
 # ------------------------------------------------------------------ calibration
@@ -354,9 +377,12 @@ def open_controls(place):
 
 
 def tool_rail():
+    locked_tools = ("Calibrate", "Fix angle") if ss.cal_locked else ()
     for name, (icon, _) in TOOLS.items():
         st.button(name, icon=icon, key=f"tool-{name}", width="stretch", on_click=set_mode, args=(name,),
-                  type="primary" if ss.mode == name else "secondary", disabled=ss.image is None)
+                  type="primary" if ss.mode == name else "secondary",
+                  disabled=ss.image is None or name in locked_tools,
+                  help="Locked: press Edit calibration under Axes." if name in locked_tools else None)
 
 
 def tool_hint():
@@ -469,38 +495,50 @@ def apply_table_edits(dataset, calibration, frame, edited):
 
 
 def image_section():
+    locked = ss.cal_locked  # changing the image would throw the calibration away
     with st.expander("Image", icon=":material/image:", key="panel-image"):
+        if locked:
+            st.caption("Image fixes are off while the calibration is locked.")
         st.button("Auto-straighten", icon=":material/straighten:", on_click=auto_straighten, width="stretch",
-                  help="Finds tilts up to 45°, even on unevenly lit photos.")
+                  help="Finds tilts up to 45°, even on unevenly lit photos.", disabled=locked)
         left, right = st.columns([3, 2], vertical_alignment="bottom")
-        left.number_input("Rotate by (°)", -45.0, 45.0, 0.0, 0.5, key="manual_angle")
-        right.button("Rotate", on_click=manual_rotate, width="stretch")
-        st.caption("Photo taken at an angle? Use the Fix angle tool.")
-        st.button("Undo all image fixes", on_click=undo_fixes, width="stretch")
+        left.number_input("Rotate by (°)", -45.0, 45.0, 0.0, 0.5, key="manual_angle", disabled=locked)
+        right.button("Rotate", on_click=manual_rotate, width="stretch", disabled=locked)
+        if not locked:
+            st.caption("Photo taken at an angle? Use the Fix angle tool.")
+        st.button("Undo all image fixes", on_click=undo_fixes, width="stretch", disabled=locked)
 
 
 def axes_section(calibration):
     placed = sum(p is not None for p in ss.cal_px.values())
-    status = "calibrated ✓" if calibration else f"{placed} of 4 points"
+    status = "locked 🔒" if ss.cal_locked else "calibrated ✓" if calibration else f"{placed} of 4 points"
+    locked = ss.cal_locked
     with st.expander(f"Axes · {status}", icon=":material/square_foot:", key="panel-axes", expanded=True):
+        if locked:
+            st.button("Edit calibration", icon=":material/lock_open:", on_click=unlock_calibration,
+                      width="stretch")
+        elif calibration_ready():
+            st.button("Lock calibration", icon=":material/lock:", on_click=lock_calibration, width="stretch",
+                      type="primary", help="Stops the calibration being changed by accident.")
         left, right = st.columns(2)
         for column, axis in zip((left, right), ("x", "y")):
-            column.text_input(f"{axis.upper()} axis name", key=f"{axis}_name")
-            column.selectbox(f"{axis.upper()} scale", list(cal.SCALES), key=f"{axis}_scale",
-                            )
+            column.text_input(f"{axis.upper()} axis name", key=f"{axis}_name", disabled=locked)
+            column.selectbox(f"{axis.upper()} scale", list(cal.SCALES), key=f"{axis}_scale", disabled=locked)
             for name in (f"{axis.upper()}1", f"{axis.upper()}2"):
                 mark = "✓" if ss.cal_px[name] else "·"
-                column.text_input(f"{name} value {mark}", key=name)
-        st.caption("✓ = clicked on the graph. Use the Calibrate tool to click them.")
+                column.text_input(f"{name} value {mark}", key=name, disabled=locked)
+        if not locked:
+            st.caption("✓ = clicked on the graph. Use the Calibrate tool to click them.")
         st.toggle("Show estimated grid", key="show_grid",
                   help="Grid lines from your calibration. If they sit on the graph's own grid, it's right.")
         left, right = st.columns(2)
         left.number_input("X grid every", min_value=0.0, key="grid_x", placeholder="auto", format="%g",
                           help="e.g. 10 or 20. Leave empty (or 0) for automatic.")
         right.number_input("Y grid every", min_value=0.0, key="grid_y", placeholder="auto", format="%g")
-        st.button("Find the axes for me", icon=":material/auto_fix_high:", on_click=auto_detect_axes,
-                  width="stretch")
-        st.button("Clear calibration", on_click=clear_calibration, width="stretch")
+        if not locked:
+            st.button("Find the axes for me", icon=":material/auto_fix_high:", on_click=auto_detect_axes,
+                      width="stretch")
+            st.button("Clear calibration", on_click=clear_calibration, width="stretch")
 
 
 def datasets_section():
@@ -579,6 +617,8 @@ def status_box(calibration, problem):
     elif abs(calibration.axis_angle - 90) > 15:
         st.warning(f"The X1–X2 line and the Y1–Y2 line are {calibration.axis_angle:.0f}° apart, not about "
                    "90°. Check that X1 and X2 are ticks on the x axis and Y1 and Y2 are ticks on the y axis.")
+    elif not ss.cal_locked:
+        st.info("Calibration looks done. Press Lock calibration under Axes (or just pick Add point).")
     elif points == 0:
         st.info("Step 3: pick Add point and click the points on the graph.")
     else:
@@ -600,7 +640,8 @@ HELP = """
 1. **Open** a graph (png, jpg, gif or tiff) from the header, or use the sample.
 2. **Straighten** a tilted scan in Image, or use the **Fix angle** tool on a photo taken at an angle.
 3. **Calibrate**: with the Calibrate tool click X1, X2 (two x ticks) and Y1, Y2 (two y ticks),
-   then type their values in Axes. "Find the axes for me" works on clean graphs.
+   then type their values in Axes. "Find the axes for me" works on clean graphs. Then press
+   **Lock calibration** (or pick Add point): it stays fixed until you press **Edit calibration**.
 4. **Add point** puts a point exactly where you click, into the dataset chosen in Datasets;
 5. **Table**: edit a value and the point moves. Zoom in and drag with **Move view** for accuracy.
 6. **Export CSV**: row 1 dataset names, row 2 axis names, then x, y pairs.
