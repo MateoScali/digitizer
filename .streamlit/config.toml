@@ -1,0 +1,37 @@
+# Dark navy dashboard look (based on the reference design): rounded cards,
+# blue / violet accents, Montserrat everywhere (regular weights only, no italics).
+
+[theme]
+base = "dark"
+primaryColor = "#5b7cfa"
+backgroundColor = "#1f2244"
+secondaryBackgroundColor = "#2a2f5b"
+textColor = "#e6e8ff"
+borderColor = "#363b6e"
+linkColor = "#8ea6ff"
+showWidgetBorder = true
+showSidebarBorder = false
+baseRadius = "0.9rem"
+buttonRadius = "0.75rem"
+font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
+headingFont = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+metricValueFontWeight = 700
+blueColor = "#5b7cfa"
+violetColor = "#a35cff"
+redColor = "#ff5a6e"
+greenColor = "#3ddc97"
+orangeColor = "#ffa53d"
+dataframeHeaderBackgroundColor = "#262a52"
+chartCategoricalColors = ["#5b7cfa", "#a35cff", "#ff5a6e", "#22c1ee", "#ffa53d", "#3ddc97"]
+
+[theme.sidebar]
+backgroundColor = "#181b37"
+secondaryBackgroundColor = "#252a52"
+borderColor = "#2c3160"
+
+[server]
+maxUploadSize = 50
+
+[client]
+toolbarMode = "minimal"

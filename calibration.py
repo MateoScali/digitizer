@@ -1,0 +1,197 @@
+"""Axis scales, calibration maths and CSV export for the Plot Digitizer.
+
+Points are always stored in image pixels. A Calibration turns pixels into
+data values (and back), so the same maths drives clicking, the live table
+and the CSV export.
+"""
+import csv
+import io
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+DATE = "Date/time"
+
+# Each scale is (forward, inverse). Forward turns a typed value into a
+# coordinate that changes linearly with distance along the axis.
+SCALES = {
+    "Linear": (lambda v: v, lambda u: u),
+    "Log": (np.log10, lambda u: 10.0**u),
+    "Reciprocal (1/v)": (np.reciprocal, np.reciprocal),
+    "Square root": (np.sqrt, np.square),
+    "Squared": (np.square, np.sqrt),
+    DATE: (lambda v: v, lambda u: u),  # dates are stored as seconds since 1970
+}
+
+# Values each scale cannot handle, with the message shown to the user.
+DOMAIN = {
+    "Log": (lambda v: v > 0, "log axes need values above 0"),
+    "Reciprocal (1/v)": (lambda v: v != 0, "reciprocal axes cannot use 0"),
+    "Square root": (lambda v: v >= 0, "square-root axes need values of 0 or more"),
+}
+
+DEFAULT_VALUES = {"X1": "0", "X2": "1", "Y1": "0", "Y2": "1"}
+
+
+def parse_value(text, scale):
+    """Turn what the user typed into a float (dates become seconds)."""
+    text = str(text).strip()
+    if scale == DATE:
+        return pd.Timestamp(text).timestamp()
+    return float(text)
+
+
+def format_value(value, scale):
+    """Show a value the way the user would type it."""
+    if scale == DATE:
+        return pd.to_datetime(value, unit="s").strftime("%Y-%m-%d %H:%M:%S")
+    return f"{value:g}"
+
+
+@dataclass
+class Axis:
+    """One calibrated axis: its name, scale, two typed values and two clicked pixels."""
+
+    name: str = "x"
+    scale: str = "Linear"
+    values: tuple = (0.0, 1.0)
+    pixels: tuple = (None, None)
+
+    def check(self, label):
+        """Raise ValueError with a readable message if the axis cannot be used."""
+        p1, p2 = self.pixels
+        if p1 is None or p2 is None:
+            raise ValueError(f"Click both {label}1 and {label}2 on the image.")
+        if np.allclose(p1, p2):
+            raise ValueError(f"{label}1 and {label}2 are on the same pixel.")
+        if self.values[0] == self.values[1]:
+            raise ValueError(f"{label}1 and {label}2 need different values.")
+        if self.scale in DOMAIN:
+            ok, message = DOMAIN[self.scale]
+            if not all(ok(v) for v in self.values):
+                raise ValueError(f"{self.name}: {message}.")
+
+    def to_fraction(self, values):
+        """Data values -> fraction of the way from point 1 to point 2."""
+        forward = SCALES[self.scale][0]
+        u1, u2 = forward(np.asarray(self.values, float))
+        return (forward(np.asarray(values, float)) - u1) / (u2 - u1)
+
+    def from_fraction(self, fraction):
+        """Fraction of the way from point 1 to point 2 -> data values."""
+        forward, inverse = SCALES[self.scale]
+        u1, u2 = forward(np.asarray(self.values, float))
+        return inverse(u1 + np.asarray(fraction, float) * (u2 - u1))
+
+
+class Calibration:
+    """Maps image pixels to data values for rotated, skewed or ordinary axes.
+
+    The x direction is the line X1 -> X2 and the y direction is Y1 -> Y2,
+    so the axes do not need to be horizontal, vertical or even square.
+    """
+
+    def __init__(self, x_axis, y_axis):
+        x_axis.check("X")
+        y_axis.check("Y")
+        self.x, self.y = x_axis, y_axis
+        a = np.subtract(x_axis.pixels[1], x_axis.pixels[0])
+        b = np.subtract(y_axis.pixels[1], y_axis.pixels[0])
+        self.matrix = np.column_stack([a, b])
+        sin_angle = np.linalg.det(self.matrix) / (np.linalg.norm(a) * np.linalg.norm(b))
+        if abs(sin_angle) < 0.05:
+            raise ValueError("The X and Y calibration lines are (nearly) parallel.")
+        self.inverse = np.linalg.inv(self.matrix)
+        self.origin = np.asarray(x_axis.pixels[0], float)
+        # Y fractions are measured from Y1, not X1, so remember the offset.
+        self.y_offset = (self.inverse @ (self.origin - np.asarray(y_axis.pixels[0], float)))[1]
+
+    def to_data(self, pixels):
+        """(N, 2) pixel array -> (x values, y values)."""
+        st = (np.asarray(pixels, float).reshape(-1, 2) - self.origin) @ self.inverse.T
+        return self.x.from_fraction(st[:, 0]), self.y.from_fraction(st[:, 1] + self.y_offset)
+
+    def to_pixels(self, x_values, y_values):
+        """Data values -> (N, 2) pixel array (used when the table is edited)."""
+        s = self.x.to_fraction(x_values)
+        t = self.y.to_fraction(y_values) - self.y_offset
+        return self.origin + np.column_stack([s, t]) @ self.matrix.T
+
+    def rounded_data(self, pixels):
+        """Like to_data, but rounded to what one pixel can actually resolve."""
+        pixels = np.asarray(pixels, float).reshape(-1, 2)
+        x, y = self.to_data(pixels)
+        steps = [self.to_data(pixels + shift) for shift in ((1, 0), (0, 1))]
+        results = []
+        for values, axis, i in ((x, self.x, 0), (y, self.y, 1)):
+            if axis.scale == DATE:
+                results.append(np.round(values))
+                continue
+            change = np.maximum(*(np.abs(step[i] - values) for step in steps))
+            digits = [int(-np.floor(np.log10(c))) if c > 0 else 6 for c in change]
+            results.append(np.array([round(v, d) for v, d in zip(values, digits)]))
+        return results[0], results[1]
+
+
+@dataclass
+class Dataset:
+    """A named set of clicked points (stored in image pixels)."""
+
+    name: str
+    colour: str
+    points: list = field(default_factory=list)
+
+
+def dataset_values(dataset, calibration, rounding=True):
+    """Data values for one dataset as two arrays (empty arrays if no points)."""
+    if not dataset.points:
+        return np.array([]), np.array([])
+    convert = calibration.rounded_data if rounding else calibration.to_data
+    return convert(dataset.points)
+
+
+def export_csv(datasets, calibration, rounding=True):
+    """Build the CSV the course asks for.
+
+    Row 1: dataset names (name, blank, name, blank, ...)
+    Row 2: axis names for each dataset (x, y, x, y, ...)
+    Then the x, y pairs side by side; shorter datasets are padded with blanks.
+    """
+    x_axis, y_axis = calibration.x, calibration.y
+    names, labels, columns = [], [], []
+    for dataset in datasets:
+        xs, ys = dataset_values(dataset, calibration, rounding)
+        names += [dataset.name, ""]
+        labels += [x_axis.name, y_axis.name]
+        columns += [
+            [format_value(v, x_axis.scale) for v in xs],
+            [format_value(v, y_axis.scale) for v in ys],
+        ]
+    n_rows = max((len(c) for c in columns), default=0)
+    rows = [[c[i] if i < len(c) else "" for c in columns] for i in range(n_rows)]
+    buffer = io.StringIO()
+    csv.writer(buffer, lineterminator="\n").writerows([names, labels, *rows])
+    return buffer.getvalue()
+
+
+def read_digitizer_csv(raw):
+    """Read a CSV made by export_csv back into [(name, x_label, y_label, x, y), ...].
+
+    `raw` is a DataFrame of strings read with header=None. Returns None if the
+    file does not look like a digitizer export.
+    """
+    if raw.shape[0] < 3 or raw.shape[1] % 2:
+        return None
+    names, labels = raw.iloc[0].tolist(), raw.iloc[1].tolist()
+    if any(names[1::2]) or not all(names[0::2]):
+        return None
+    series = []
+    for i in range(0, raw.shape[1], 2):
+        pair = raw.iloc[2:, i : i + 2].replace("", np.nan).dropna()
+        x = pd.to_numeric(pair.iloc[:, 0], errors="coerce")
+        y = pd.to_numeric(pair.iloc[:, 1], errors="coerce")
+        if x.isna().any() or y.isna().any():
+            return None
+        series.append((names[i], labels[i], labels[i + 1], x.to_numpy(), y.to_numpy()))
+    return series

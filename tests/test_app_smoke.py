@@ -1,0 +1,274 @@
+"""Run app.py top to bottom with a stand-in for Streamlit and drive it like a user.
+
+Streamlit's own widgets are not tested here (that is Streamlit's job); this
+checks that our page code, callbacks and state handling work together.
+"""
+import csv
+import io
+import runpy
+import sys
+import types
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+APP = Path(__file__).resolve().parents[1] / "app.py"
+
+
+class State(dict):
+    __getattr__ = dict.get
+
+    def __setattr__(self, key, value):
+        self[key] = value
+
+
+class FakeStreamlit(types.ModuleType):
+    """Just enough of the Streamlit API for app.py: widgets return their session value."""
+
+    def __init__(self):
+        super().__init__("streamlit")
+        self.session_state = State()
+        self.shown = []
+        self.edit = None  # function(frame) -> edited frame, for the data editor
+        self.column_config = types.SimpleNamespace(
+            TextColumn=lambda label: label, NumberColumn=lambda label: label)
+        self.sidebar = self
+
+    # layout
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def columns(self, spec, **kwargs):
+        return [self] * (spec if isinstance(spec, int) else len(spec))
+
+    def tabs(self, names):
+        return [self] * len(names)
+
+    def container(self, **kwargs):
+        return self
+
+    # caching: plain pass-through
+    def cache_data(self, *args, **kwargs):
+        return lambda f: f
+
+    cache_resource = cache_data
+
+    # widgets
+    def _value(self, key, default=None):
+        if key is None:
+            return default
+        return self.session_state.setdefault(key, default)
+
+    def text_input(self, label, value="", key=None, **kwargs):
+        return self._value(key, value)
+
+    def selectbox(self, label, options, key=None, **kwargs):
+        return self._value(key, list(options)[0])
+
+    def multiselect(self, label, options, default=None, **kwargs):
+        return default or []
+
+    def number_input(self, label, min_value=None, max_value=None, value=0.0, step=None, key=None, **kwargs):
+        return self._value(key, value)
+
+    def slider(self, label, *args, key=None, **kwargs):
+        return self._value(key, args[0] if args else None)
+
+    def toggle(self, label, key=None, **kwargs):
+        return self._value(key, False)
+
+    def segmented_control(self, label, options, key=None, **kwargs):
+        return self._value(key)
+
+    pills = segmented_control
+
+    def radio(self, label, options, **kwargs):
+        return options[0]
+
+    def button(self, *args, **kwargs):
+        return False
+
+    download_button = button
+
+    def file_uploader(self, *args, **kwargs):
+        return None
+
+    def data_editor(self, frame, **kwargs):
+        self.shown.append(("table", frame))
+        return self.edit(frame.copy()) if self.edit else frame
+
+    def rerun(self):
+        raise RerunRequested
+
+    def __getattr__(self, name):  # title, caption, metric, image, info, warning, toast, ...
+        def show(*args, **kwargs):
+            self.shown.append((name, args))
+        return show
+
+
+class RerunRequested(Exception):
+    pass
+
+
+@pytest.fixture
+def app(monkeypatch):
+    fake = FakeStreamlit()
+    clicks = types.ModuleType("streamlit_image_coordinates")
+    clicks.streamlit_image_coordinates = lambda image, **kwargs: fake.shown.append(("canvas", image))
+    monkeypatch.setitem(sys.modules, "streamlit", fake)
+    monkeypatch.setitem(sys.modules, "streamlit_image_coordinates", clicks)
+
+    def run():
+        fake.shown.clear()
+        try:
+            return runpy.run_path(str(APP))
+        except RerunRequested:
+            return runpy.run_path(str(APP))
+
+    return fake, run
+
+
+def click(fake, page, pixel):
+    """Click the on-screen image at a full-size image pixel (screen shown at half size)."""
+    view = fake.session_state.view
+    x = (pixel[0] - view["box"][0]) * view["scale"] / 2
+    y = (pixel[1] - view["box"][1]) * view["scale"] / 2
+    fake.session_state.canvas = {"x": x, "y": y, "width": view["width"] / 2}
+    page["handle_click"]()
+
+
+def calibrated_sample(fake, run):
+    page = run()
+    page["load_sample"]()
+    page = run()
+    ss = fake.session_state
+    truth = page["it"].detect_axes(ss.image)["points"]
+    ss.mode = "Calibrate"
+    for name in ("X1", "X2", "Y1", "Y2"):
+        click(fake, page, truth[name])
+    return page, truth
+
+
+def test_first_run_without_image(app):
+    fake, run = app
+    run()
+    assert ("info", ("Upload a graph in the sidebar, try the sample graph, or make one in the CSV tab.",)) in fake.shown
+
+
+def test_full_workflow(app):
+    fake, run = app
+    page, truth = calibrated_sample(fake, run)
+    ss = fake.session_state
+    assert all(ss.cal_px.values()) and ss.cal_target == "X1"
+    # The sample graph's end ticks: read them off our own graph module.
+    _, marks = page["graphing"].plot_series(page["graphing"].sample_series(), "t", "T")
+    for name in ("X1", "X2", "Y1", "Y2"):
+        ss[name] = f"{marks[name][1]:g}"
+    page = run()
+    calibration, problem = page["current_calibration"]()
+    assert problem is None
+
+    # Click two points whose values we know.
+    ss.mode = "Add points"
+    ss.snap = False
+    targets = calibration.to_pixels([2.0, 6.0], [3.0, 1.5])
+    for p in targets:
+        click(fake, page, p)
+    assert len(ss.datasets[0].points) == 2
+
+    # Auto-trace the second (violet) curve into a new dataset.
+    ss.new_name = "Heating"
+    page["add_dataset"]()
+    ss.mode = "Auto-trace"
+    t = 5.0
+    click(fake, page, calibration.to_pixels([t], [0.08 * t**2 + 1])[0])
+    assert ss.active == 1 and len(ss.datasets[1].points) >= 30, ss.messages
+    tx, ty = calibration.to_data(ss.datasets[1].points)
+    assert np.allclose(ty, 0.08 * tx**2 + 1, atol=0.15)
+
+    # Export follows the handout layout.
+    rows = list(csv.reader(io.StringIO(page["cal"].export_csv(ss.datasets, calibration))))
+    assert rows[0] == ["Dataset 1", "", "Heating", ""]
+    assert rows[1] == ["x", "y", "x", "y"]
+    assert [float(v) for v in rows[2][:2]] == pytest.approx([2.0, 3.0], abs=0.05)
+
+    # Editing the live table moves the mark.
+    ss.active = 0
+    before = list(ss.datasets[0].points)
+
+    def edit(frame):
+        frame.loc[0, "y"] = 5.0
+        return frame
+
+    fake.edit = edit
+    page = run()
+    fake.edit = None
+    assert ss.datasets[0].points[1] == before[1]  # untouched row keeps its exact pixel
+    _, y = calibration.to_data([ss.datasets[0].points[0]])
+    assert y[0] == pytest.approx(5.0)
+
+    # Undo and delete.
+    page["undo_point"]()
+    assert len(ss.datasets[0].points) == 1
+    page["delete_dataset"]()
+    assert len(ss.datasets) == 1 and ss.datasets[0].name == "Heating"
+
+
+def test_default_values_warning(app):
+    fake, run = app
+    calibrated_sample(fake, run)
+    run()
+    warnings = [args[0] for name, args in fake.shown if name == "warning"]
+    assert any("still the defaults" in w for w in warnings)
+
+
+def test_zoom_maps_clicks_correctly(app):
+    fake, run = app
+    page = run()
+    page["load_sample"]()
+    ss = fake.session_state
+    ss.zoom, ss.centre = 4.0, (300.0, 200.0)
+    page = run()
+    ss.mode, ss.snap = "Add points", False
+    click(fake, page, (310.5, 190.25))
+    assert ss.datasets[0].points[-1] == pytest.approx((310.5, 190.25))
+
+
+def test_image_fixes_clear_points(app):
+    fake, run = app
+    page, _ = calibrated_sample(fake, run)
+    ss = fake.session_state
+    ss.manual_angle = 10.0
+    page["manual_rotate"]()
+    assert not any(ss.cal_px.values())
+    assert ss.image.size != ss.original.size
+    page["auto_straighten"]()
+    page["undo_fixes"]()
+    assert ss.image is ss.original
+    ss.mode = "Perspective"
+    page = run()
+    w, h = ss.image.size
+    for corner in [(80, 40), (w - 60, 50), (w - 50, h - 60), (70, h - 40)]:
+        click(fake, page, corner)
+    assert ss.corners == [] and ss.image is not ss.original
+
+
+def test_csv_tab_send_to_digitizer(app, monkeypatch):
+    fake, run = app
+    data = pd.DataFrame({"t": [1, 2, 3, 4], "a": [1, 4, 9, 16], "b": [2, 3, 4, 5]}).to_csv(index=False).encode()
+    upload = types.SimpleNamespace(getvalue=lambda: data, name="d.csv", file_id="1")
+    monkeypatch.setattr(fake, "file_uploader", lambda label, **kw: upload if "CSV" in label else None, raising=False)
+    page = run()
+    images = [args for name, args in fake.shown if name == "image"]
+    assert images, "graph should be drawn"
+    png, marks = page["make_graph"]((("a", (1, 2, 3, 4), (1, 4, 9, 16)),), "t", "a", False, False, "Lines")
+    page["send_to_digitizer"](png, marks, "t", "a", False, False)
+    calibration, problem = page["current_calibration"]()
+    assert problem is None
+    x, y = calibration.to_data([marks["X2"][0]])
+    assert x[0] == pytest.approx(marks["X2"][1])
