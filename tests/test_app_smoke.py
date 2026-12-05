@@ -321,3 +321,30 @@ def test_new_graph_starts_calibrating_and_undo_works(app):
     page["clear_all_points"]()
     page["undo"]()
     assert ss.datasets[0].points == [(300, 200)]
+
+
+def test_drag_moves_the_zoomed_view(app):
+    fake, run = app
+    page = run()
+    page["load_sample"]()
+    ss = fake.session_state
+    ss.zoom, ss.centre, ss.mode = 4.0, (440.0, 275.0), "Move view"
+    page = run()
+    width = ss.view["width"]
+    # Drag 100 screen px left on a view shown at full width: the view moves right.
+    ss.canvas = {"x1": 300, "y1": 200, "x2": 200, "y2": 200, "width": width}
+    page["handle_click"]()
+    step = 100 / ss.view["scale"]
+    assert ss.centre == pytest.approx((440.0 + step, 275.0))
+    # Dragging far past the edge stops at the edge.
+    page = run()
+    ss.canvas = {"x1": 900, "y1": 200, "x2": 0, "y2": 200, "width": width}
+    for _ in range(10):
+        page["handle_click"]()
+        page = run()
+    assert ss.view["box"][2] == pytest.approx(ss.image.width)
+    # A click without dragging zooms in on that spot.
+    ss.canvas = {"x1": 10, "y1": 10, "x2": 11, "y2": 10, "width": width}
+    page["handle_click"]()
+    assert ss.centre == pytest.approx((ss.view["box"][0] + 10 / ss.view["scale"],
+                                       ss.view["box"][1] + 10 / ss.view["scale"]))

@@ -26,7 +26,8 @@ TOOLS = {
     "Add point": (":material/add_circle:", "Click a point on the graph to add it to"),
     "Calibrate": (":material/my_location:", "Click the axis tick for"),
     "Fix angle": (":material/crop_rotate:", "Click the four corners of any rectangle (e.g. the plot frame)."),
-    "Move view": (":material/zoom_in:", "Click where the zoomed view should be centred."),
+    "Move view": (":material/pan_tool:",
+                  "Drag the graph to move around when zoomed in, or click a spot to zoom in on it."),
 }
 ss = st.session_state
 
@@ -142,7 +143,13 @@ def handle_click():
     click, view = ss.get("canvas"), ss.view
     if not click or view is None:
         return
-    k = view["width"] / click.get("width", view["width"]) / view["scale"]
+    k = view["width"] / click.get("width", view["width"]) / view["scale"]  # screen px -> image px
+    if "x1" in click:  # Move view reports a drag: where the mouse went down and came up
+        drag = (click["x2"] - click["x1"], click["y2"] - click["y1"])
+        if abs(drag[0]) + abs(drag[1]) > 4:
+            pan(-drag[0] * k, -drag[1] * k)
+            return
+        click = {"x": click["x1"], "y": click["y1"]}  # a plain click: zoom in on that spot
     x, y = view["box"][0] + click["x"] * k, view["box"][1] + click["y"] * k
     mode = ss.mode
     dataset = active_dataset()
@@ -166,6 +173,14 @@ def handle_click():
     else:  # Move view
         ss.centre = (x, y)
         ss.zoom = max(ss.zoom, 2.0)
+
+
+def pan(dx, dy):
+    """Move the zoomed view by (dx, dy) image pixels, keeping it inside the image."""
+    left, top, right, bottom = ss.view["box"]
+    centre = ((left + right) / 2 + dx, (top + bottom) / 2 + dy)
+    box = it.crop_box(ss.image.size, ss.zoom, centre)
+    ss.centre = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
 
 
 def load_sample():
@@ -381,9 +396,10 @@ def graph_card(calibration):
             grid = calibration.grid(image.size, ss.grid_x or None, ss.grid_y or None)
         it.draw_overlay(view, box, scale, ss.datasets, ss.active, ss.cal_px, ss.corners, grid)
         ss.view = {"box": box, "scale": scale, "width": view.width}
+        moving = ss.mode == "Move view"
         streamlit_image_coordinates(
-            view, key="canvas", width="stretch", on_click=handle_click,
-            image_format="JPEG", jpeg_quality=90, cursor="crosshair",
+            view, key="canvas", width="stretch", on_click=handle_click, click_and_drag=moving,
+            image_format="JPEG", jpeg_quality=90, cursor="grab" if moving else "crosshair",
         )
 
 
@@ -579,7 +595,7 @@ HELP = """
 3. **Calibrate**: with the Calibrate tool click X1, X2 (two x ticks) and Y1, Y2 (two y ticks),
    then type their values in Axes. "Find the axes for me" works on clean graphs.
 4. **Add point** puts a point exactly where you click, into the dataset chosen in Datasets;
-5. **Table**: edit a value and the point moves. **Move view** + Zoom help with accuracy.
+5. **Table**: edit a value and the point moves. Zoom in and drag with **Move view** for accuracy.
 6. **Export CSV**: row 1 dataset names, row 2 axis names, then x, y pairs.
 """
 
