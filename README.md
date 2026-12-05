@@ -21,7 +21,6 @@ Extra features:
   (automatic spacing, or type your own like 10 or 20), so you can see the calibration is right.
 - **Tick snapping and rounding:** calibration clicks snap to detected ticks, and values are
   rounded to what one pixel can actually resolve.
-- **Trace:** follows a coloured curve from a single click.
 - **Default-value warning:** you're warned if the calibration values are still the defaults.
 - **Graph from CSV panel:** turns a CSV into a graph and can send it to the digitizer already calibrated.
 
@@ -31,7 +30,7 @@ Extra features:
 | --- | --- |
 | `app.py` | The single Streamlit page |
 | `calibration.py` | Axis scales, pixel to data maths, CSV export |
-| `image_tools.py` | Loading, straightening, perspective, axis detection, tracing, drawing |
+| `image_tools.py` | Loading, straightening, perspective, axis detection, drawing |
 | `graphing.py` | matplotlib graphs for the Graph from CSV panel and the sample graph |
 | `.streamlit/config.toml` | Theme (style-guide look, Lato) |
 | `tests/` | pytest tests for the maths and an end-to-end run of the page |

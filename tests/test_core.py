@@ -183,23 +183,6 @@ def test_graph_calibration_reads_back_its_own_data():
     assert x[0] == pytest.approx(truth["X2"][1]) and y[1] == pytest.approx(truth["Y2"][1])
 
 
-def test_trace_curve_follows_sine():
-    image = Image.new("RGB", (400, 300), "white")
-    xs = np.arange(20, 380)
-    ys = 150 + 80 * np.sin(xs / 50)
-    ImageDraw.Draw(image).line(list(zip(xs, ys)), fill=(30, 90, 250), width=3)
-    ImageDraw.Draw(image).line((10, 290, 390, 290), fill="black", width=2)  # an axis
-    points = it.trace_curve(np.asarray(image), 100, 150 + 80 * np.sin(2), n_points=30)
-    assert 25 <= len(points) <= 30
-    px, py = np.array(points).T
-    assert np.allclose(py, 150 + 80 * np.sin(px / 50), atol=2.5)
-
-
-def test_trace_refuses_empty_click():
-    with pytest.raises(it.DetectionError):
-        it.trace_curve(np.full((100, 100, 3), 255, np.uint8), 50, 50)
-
-
 def test_crop_box_stays_inside():
     assert it.crop_box((400, 300), 2, (390, 5)) == (200, 0, 400, 150)
 

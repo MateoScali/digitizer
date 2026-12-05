@@ -249,50 +249,6 @@ def snap_to_tick(point, ticks, axis, tolerance=12):
     return point
 
 
-# ---------------------------------------------------------------- tracing
-
-
-def nearest_true(mask, x, y, radius):
-    """(x, y) of the True pixel in `mask` closest to (x, y), or None if none nearby."""
-    x0, y0 = max(int(x) - radius, 0), max(int(y) - radius, 0)
-    ys, xs = np.nonzero(mask[y0 : int(y) + radius + 1, x0 : int(x) + radius + 1])
-    if len(xs) == 0:
-        return None
-    i = np.argmin((xs + x0 - x) ** 2 + (ys + y0 - y) ** 2)
-    return xs[i] + x0, ys[i] + y0
-
-
-def trace_curve(pixels, x, y, tolerance=45, n_points=40):
-    """Follow the coloured curve under a click and return evenly spaced points on it.
-
-    Pixels close in colour to the clicked one are joined into connected
-    pieces; the piece under the click is averaged column by column.
-    """
-    h, w, _ = pixels.shape
-    xi, yi = int(np.clip(x, 1, w - 2)), int(np.clip(y, 1, h - 2))
-    colour = pixels[yi - 1 : yi + 2, xi - 1 : xi + 2].reshape(-1, 3).mean(axis=0).round().astype(np.int32)
-    difference = pixels.astype(np.int32) - colour  # int32 is much faster than floats here
-    mask = (difference**2).sum(axis=2) < tolerance**2
-    hit = nearest_true(mask, x, y, 6)
-    if hit is None:
-        raise DetectionError("No curve found under the click. Click right on the line.")
-    labels, _ = ndimage.label(mask, structure=np.ones((3, 3)))
-    ys, xs = np.nonzero(labels == labels[hit[1], hit[0]])
-    columns = np.unique(xs)
-    if len(columns) < 10:
-        raise DetectionError("That piece of curve is too short to trace.")
-    groups, index = xs + 1, columns + 1  # ndimage treats label 0 as background
-    top = ndimage.minimum(ys, labels=groups, index=index)
-    bottom = ndimage.maximum(ys, labels=groups, index=index)
-    if np.median(bottom - top) > 0.1 * h:
-        raise DetectionError(
-            "That colour joins onto the axes or text. Pick a coloured curve, or lower the tolerance."
-        )
-    mean_y = ndimage.mean(ys, labels=groups, index=index)
-    picks = np.unique(np.linspace(0, len(columns) - 1, n_points).round().astype(int))
-    return [(float(columns[i]), float(mean_y[i])) for i in picks]
-
-
 # ---------------------------------------------------------------- drawing
 
 

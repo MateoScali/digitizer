@@ -24,7 +24,6 @@ CAL_NAMES = ("X1", "X2", "Y1", "Y2")
 # Tool rail: name -> (icon, what a click on the graph does)
 TOOLS = {
     "Add point": (":material/add_circle:", "Click a point on the graph to add it to"),
-    "Trace": (":material/timeline:", "Click once on a coloured curve to fill"),
     "Calibrate": (":material/my_location:", "Click the axis tick for"),
     "Fix angle": (":material/crop_rotate:", "Click the four corners of any rectangle (e.g. the plot frame)."),
     "Move view": (":material/zoom_in:", "Click where the zoomed view should be centred."),
@@ -43,7 +42,7 @@ def init_state():
         "mode": "Add point", "history": [], "zoom": 1.0, "centre": None, "view": None, "version": 0,
         "messages": [],
         "x_name": "x", "y_name": "y", "x_scale": "Linear", "y_scale": "Linear",
-        "rounding": True, "trace_tol": 45, "trace_n": 40, "new_name": "",
+        "rounding": True, "new_name": "",
         "show_grid": True, "grid_x": None, "grid_y": None,
         **cal.DEFAULT_VALUES,
     }
@@ -151,16 +150,6 @@ def handle_click():
         remember()
         dataset.points.append((float(x), float(y)))
         ss.version += 1
-    elif mode == "Trace":
-        try:
-            found = it.trace_curve(ss.pixels, x, y, ss.trace_tol, ss.trace_n)
-        except it.DetectionError as error:
-            say("warning", str(error))
-            return
-        remember()
-        dataset.points += found
-        ss.version += 1
-        say("success", f"Traced {len(found)} points into '{dataset.name}'.")
     elif mode == "Calibrate":
         name = ss.cal_target or "X1"
         ss.cal_px[name] = tuple(map(float, it.snap_to_tick((x, y), ss.ticks, name[0])))
@@ -356,7 +345,7 @@ def tool_rail():
 def tool_hint():
     """One line saying exactly what the next click on the graph will do."""
     hint = TOOLS[ss.mode][1]
-    if ss.mode in ("Add point", "Trace"):
+    if ss.mode == "Add point":
         dataset = active_dataset()
         st.markdown(f"**{ss.mode}** · {hint} {graphing.dot(dataset.colour)} **{dataset.name}**")
     elif ss.mode == "Calibrate":
@@ -510,15 +499,8 @@ def datasets_section():
         left, right = st.columns(2)
         left.button("Delete set", icon=":material/delete:", on_click=delete_dataset, width="stretch")
         right.button("Clear all", icon=":material/layers_clear:", on_click=clear_all_points, width="stretch")
-
-
-def clicking_section():
-    rounding = "on" if ss.rounding else "off"
-    with st.expander(f"Clicking · rounding {rounding}", icon=":material/ads_click:",
-                     key="panel-click"):
-        st.toggle("Round to pixel precision", key="rounding")
-        st.slider("Trace colour tolerance", 10, 150, key="trace_tol")
-        st.slider("Points per trace", 5, 200, key="trace_n")
+        st.toggle("Round values to pixel precision", key="rounding",
+                  help="Rounds each value to what one pixel on the graph can really tell apart.")
 
 
 def csv_section():
@@ -575,7 +557,7 @@ def status_box(calibration, problem):
     elif using_defaults():
         st.warning("The axis values are still the defaults (0, 1, 0, 1). Type the real tick values.")
     elif points == 0:
-        st.info("Step 3: pick Add point or Trace and click the graph.")
+        st.info("Step 3: pick Add point and click the points on the graph.")
     else:
         st.success(f"Ready to export: {len(ss.datasets)} datasets, {points} points.")
 
@@ -586,7 +568,6 @@ def settings_panel(calibration, problem):
         image_section()
         axes_section(calibration)
         datasets_section()
-        clicking_section()
     csv_section()
     with st.expander("Help", icon=":material/help:", key="panel-help"):
         st.markdown(HELP)
@@ -598,7 +579,6 @@ HELP = """
 3. **Calibrate**: with the Calibrate tool click X1, X2 (two x ticks) and Y1, Y2 (two y ticks),
    then type their values in Axes. "Find the axes for me" works on clean graphs.
 4. **Add point** puts a point exactly where you click, into the dataset chosen in Datasets;
-   **Trace** fills a dataset from one click on a coloured curve.
 5. **Table**: edit a value and the point moves. **Move view** + Zoom help with accuracy.
 6. **Export CSV**: row 1 dataset names, row 2 axis names, then x, y pairs.
 """

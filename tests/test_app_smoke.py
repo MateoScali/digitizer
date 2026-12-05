@@ -184,15 +184,14 @@ def test_full_workflow(app):
         click(fake, page, p)
     assert len(ss.datasets[0].points) == 2
 
-    # Auto-trace the second (violet) curve into a new dataset.
+    # A second dataset gets its own clicks.
     ss.new_name = "Heating"
     page["add_dataset"]()
-    ss.mode = "Trace"
-    t = 5.0
-    click(fake, page, calibration.to_pixels([t], [0.08 * t**2 + 1])[0])
-    assert ss.active == 1 and len(ss.datasets[1].points) >= 30, ss.messages
+    for t in (2.5, 5.0, 7.5):
+        click(fake, page, calibration.to_pixels([t], [0.08 * t**2 + 1])[0])
+    assert ss.active == 1 and len(ss.datasets[1].points) == 3
     tx, ty = calibration.to_data(ss.datasets[1].points)
-    assert np.allclose(ty, 0.08 * tx**2 + 1, atol=0.15)
+    assert np.allclose(ty, 0.08 * tx**2 + 1)
 
     # Export follows the handout layout.
     rows = list(csv.reader(io.StringIO(page["cal"].export_csv(ss.datasets, calibration))))
@@ -306,20 +305,19 @@ def test_upload_shows_immediately(app):
     assert any(name == "canvas" for name, _ in fake.shown)
 
 
-def test_new_graph_starts_calibrating_and_undo_reverts_a_whole_trace(app):
+def test_new_graph_starts_calibrating_and_undo_works(app):
     fake, run = app
     page = run()
     page["load_sample"]()
     ss = fake.session_state
     assert ss.mode == "Calibrate"
     page = run()
-    ss.mode = "Trace"
-    sample = page["graphing"].sample_series()
-    marks = page["graphing"].plot_series(sample, "Time (min)", "Temperature (°C)")[1]
-    axes = [page["cal"].Axis(n, "Linear", (marks[f"{k}1"][1], marks[f"{k}2"][1]),
-                             (marks[f"{k}1"][0], marks[f"{k}2"][0])) for n, k in (("t", "X"), ("T", "Y"))]
-    pixel = page["cal"].Calibration(*axes).to_pixels([5.0], [0.08 * 5**2 + 1])[0]
-    click(fake, page, pixel)  # a point on the Heating curve (it has no noise)
-    assert len(ss.datasets[0].points) >= 30, ss.messages
+    ss.mode = "Add point"
+    for pixel in [(300, 200), (400, 250)]:
+        click(fake, page, pixel)
+    assert ss.datasets[0].points == [(300, 200), (400, 250)]
     page["undo"]()
-    assert ss.datasets[0].points == []
+    assert ss.datasets[0].points == [(300, 200)]
+    page["clear_all_points"]()
+    page["undo"]()
+    assert ss.datasets[0].points == [(300, 200)]
