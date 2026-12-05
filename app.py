@@ -43,7 +43,8 @@ def init_state():
         "mode": "Add point", "history": [], "zoom": 1.0, "centre": None, "view": None, "version": 0,
         "messages": [],
         "x_name": "x", "y_name": "y", "x_scale": "Linear", "y_scale": "Linear",
-        "snap": True, "rounding": True, "trace_tol": 45, "trace_n": 40, "new_name": "",
+        "rounding": True, "trace_tol": 45, "trace_n": 40, "new_name": "",
+        "show_grid": True, "grid_x": None, "grid_y": None,
         **cal.DEFAULT_VALUES,
     }
     for key, value in defaults.items():
@@ -137,10 +138,6 @@ def make_graph(series, x_label, y_label, x_log, y_log, style):
 # ------------------------------------------------------------------ callbacks
 
 
-def snap_radius():
-    return max(8, round(0.012 * max(ss.image.size)))
-
-
 def handle_click():
     """Runs when the image is clicked: convert screen position to image pixels."""
     click, view = ss.get("canvas"), ss.view
@@ -151,8 +148,6 @@ def handle_click():
     mode = ss.mode
     dataset = active_dataset()
     if mode == "Add point":
-        if ss.snap:
-            x, y = it.snap_to_marker(ss.pixels, x, y, snap_radius())
         remember()
         dataset.points.append((float(x), float(y)))
         ss.version += 1
@@ -375,7 +370,7 @@ def tool_hint():
         st.markdown(f"**Move view** · {hint}")
 
 
-def graph_card():
+def graph_card(calibration):
     """The graph with every mark on it; a click does whatever the chosen tool does."""
     with st.container(border=True):
         if ss.image is None:
@@ -392,7 +387,10 @@ def graph_card():
         box = it.crop_box(image.size, ss.zoom, ss.centre or (image.width / 2, image.height / 2))
         view = zoomed_view(ss.image_id, box, VIEW_WIDTH, image).copy()
         scale = view.width / (box[2] - box[0])
-        it.draw_overlay(view, box, scale, ss.datasets, ss.active, ss.cal_px, ss.corners)
+        grid = []
+        if calibration is not None and ss.show_grid:
+            grid = calibration.grid(image.size, ss.grid_x or None, ss.grid_y or None)
+        it.draw_overlay(view, box, scale, ss.datasets, ss.active, ss.cal_px, ss.corners, grid)
         ss.view = {"box": box, "scale": scale, "width": view.width}
         streamlit_image_coordinates(
             view, key="canvas", width="stretch", on_click=handle_click,
@@ -401,28 +399,35 @@ def graph_card():
 
 
 def table_drawer(calibration):
-    """Editable table of the active dataset; edits move the marks on the image."""
+    """One editable table per dataset (a tab each); edits move the marks on the image."""
     if ss.image is None:
         return
-    dataset = active_dataset()
     with st.container(border=True):
-        st.markdown(f"**Table** · {graphing.dot(dataset.colour)} {dataset.name}")
+        st.markdown("**Table**")
         if calibration is None:
-            st.caption(f"{len(dataset.points)} points clicked. Calibrate the axes to see their values.")
+            counts = ", ".join(f"{d.name}: {len(d.points)}" for d in ss.datasets)
+            st.caption(f"Points clicked ({counts}). Calibrate the axes to see their values.")
             return
         st.caption("Edit a value and the point moves on the graph. Add or delete rows too.")
-        x, y = cal.dataset_values(dataset, calibration, ss.rounding)
-        dates = [ss[f"{a}_scale"] == cal.DATE for a in ("x", "y")]
-        columns = [cal.format_values(v, cal.DATE) if is_date else v for v, is_date in zip((x, y), dates)]
-        frame = pd.DataFrame({"x": columns[0], "y": columns[1]})
-        config = {
-            key: (st.column_config.TextColumn if is_date else st.column_config.NumberColumn)(label)
-            for key, label, is_date in zip(("x", "y"), (ss.x_name, ss.y_name), dates)
-        }
-        edited = st.data_editor(frame, key=f"table-{ss.version}-{ss.active}", num_rows="dynamic",
-                                column_config=config, width="stretch", height=250)
-        if not edited.equals(frame):
-            apply_table_edits(dataset, calibration, frame, edited)
+        labels = [f"{graphing.dot(d.colour)} {d.name}" for d in ss.datasets]
+        for i, (tab, dataset) in enumerate(zip(st.tabs(labels, default=labels[ss.active]), ss.datasets)):
+            with tab:
+                dataset_table(i, dataset, calibration)
+
+
+def dataset_table(i, dataset, calibration):
+    x, y = cal.dataset_values(dataset, calibration, ss.rounding)
+    dates = [ss[f"{a}_scale"] == cal.DATE for a in ("x", "y")]
+    columns = [cal.format_values(v, cal.DATE) if is_date else v for v, is_date in zip((x, y), dates)]
+    frame = pd.DataFrame({"x": columns[0], "y": columns[1]})
+    config = {
+        key: (st.column_config.TextColumn if is_date else st.column_config.NumberColumn)(label)
+        for key, label, is_date in zip(("x", "y"), (ss.x_name, ss.y_name), dates)
+    }
+    edited = st.data_editor(frame, key=f"table-{ss.version}-{i}", num_rows="dynamic",
+                            column_config=config, width="stretch", height=250)
+    if not edited.equals(frame):
+        apply_table_edits(dataset, calibration, frame, edited)
 
 
 def apply_table_edits(dataset, calibration, frame, edited):
@@ -480,6 +485,12 @@ def axes_section(calibration):
                 mark = "✓" if ss.cal_px[name] else "·"
                 column.text_input(f"{name} value {mark}", key=name)
         st.caption("✓ = clicked on the graph. Use the Calibrate tool to click them.")
+        st.toggle("Show estimated grid", key="show_grid",
+                  help="Grid lines from your calibration. If they sit on the graph's own grid, it's right.")
+        left, right = st.columns(2)
+        left.number_input("X grid every", min_value=0.0, key="grid_x", placeholder="auto",
+                          help="e.g. 10 or 20. Leave empty for automatic.")
+        right.number_input("Y grid every", min_value=0.0, key="grid_y", placeholder="auto")
         st.button("Find the axes for me", icon=":material/auto_fix_high:", on_click=auto_detect_axes,
                   width="stretch")
         st.button("Clear calibration", on_click=clear_calibration, width="stretch")
@@ -502,10 +513,9 @@ def datasets_section():
 
 
 def clicking_section():
-    snap, rounding = ("on" if ss[k] else "off" for k in ("snap", "rounding"))
-    with st.expander(f"Clicking · snap {snap}, round {rounding}", icon=":material/ads_click:",
+    rounding = "on" if ss.rounding else "off"
+    with st.expander(f"Clicking · rounding {rounding}", icon=":material/ads_click:",
                      key="panel-click"):
-        st.toggle("Snap to marker centres", key="snap")
         st.toggle("Round to pixel precision", key="rounding")
         st.slider("Trace colour tolerance", 10, 150, key="trace_tol")
         st.slider("Points per trace", 5, 200, key="trace_n")
@@ -587,7 +597,7 @@ HELP = """
 2. **Straighten** a tilted scan in Image, or use the **Fix angle** tool on a photo taken at an angle.
 3. **Calibrate**: with the Calibrate tool click X1, X2 (two x ticks) and Y1, Y2 (two y ticks),
    then type their values in Axes. "Find the axes for me" works on clean graphs.
-4. **Add point** clicks into the dataset chosen in Datasets (clicks snap to markers);
+4. **Add point** puts a point exactly where you click, into the dataset chosen in Datasets;
    **Trace** fills a dataset from one click on a coloured curve.
 5. **Table**: edit a value and the point moves. **Move view** + Zoom help with accuracy.
 6. **Export CSV**: row 1 dataset names, row 2 axis names, then x, y pairs.
@@ -603,7 +613,7 @@ def main():
     with rail:
         tool_rail()
     with centre:
-        graph_card()
+        graph_card(calibration)
         table_drawer(calibration)
     with panel:
         settings_panel(calibration, problem)

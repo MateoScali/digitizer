@@ -53,6 +53,9 @@ class FakeStreamlit(types.ModuleType):
 
     expander = popover
 
+    def tabs(self, labels, **kwargs):
+        return [self] * len(labels)
+
     # caching: plain pass-through
     def cache_data(self, *args, **kwargs):
         return lambda f: f
@@ -99,7 +102,8 @@ class FakeStreamlit(types.ModuleType):
 
     def data_editor(self, frame, **kwargs):
         self.shown.append(("table", frame))
-        return self.edit(frame.copy()) if self.edit else frame
+        editing = self.edit and kwargs.get("key", "").endswith("-0")  # edits go to the first table
+        return self.edit(frame.copy()) if editing else frame
 
     def rerun(self):
         raise RerunRequested
@@ -175,7 +179,6 @@ def test_full_workflow(app):
 
     # Click two points whose values we know.
     ss.mode = "Add point"
-    ss.snap = False
     targets = calibration.to_pixels([2.0, 6.0], [3.0, 1.5])
     for p in targets:
         click(fake, page, p)
@@ -234,7 +237,7 @@ def test_zoom_maps_clicks_correctly(app):
     ss = fake.session_state
     ss.zoom, ss.centre = 4.0, (300.0, 200.0)
     page = run()
-    ss.mode, ss.snap = "Add point", False
+    ss.mode = "Add point"
     click(fake, page, (310.5, 190.25))
     assert ss.datasets[0].points[-1] == pytest.approx((310.5, 190.25))
 

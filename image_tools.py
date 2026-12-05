@@ -249,7 +249,7 @@ def snap_to_tick(point, ticks, axis, tolerance=12):
     return point
 
 
-# ---------------------------------------------------------------- snapping and tracing
+# ---------------------------------------------------------------- tracing
 
 
 def nearest_true(mask, x, y, radius):
@@ -260,31 +260,6 @@ def nearest_true(mask, x, y, radius):
         return None
     i = np.argmin((xs + x0 - x) ** 2 + (ys + y0 - y) ** 2)
     return xs[i] + x0, ys[i] + y0
-
-
-def snap_to_marker(pixels, x, y, radius):
-    """Move a click to the centre of the marker under it.
-
-    Looks in a small window for ink that differs from the local background.
-    If the blob touches the window edge it is a line, not a marker, so the
-    click is left where it was.
-    """
-    h, w, _ = pixels.shape
-    x0, y0 = max(int(x) - radius, 0), max(int(y) - radius, 0)
-    x1, y1 = min(int(x) + radius + 1, w), min(int(y) + radius + 1, h)
-    window = pixels[y0:y1, x0:x1].astype(float)
-    background = np.median(window.reshape(-1, 3), axis=0)
-    ink = np.linalg.norm(window - background, axis=2) > 60
-    hit = nearest_true(ink, x - x0, y - y0, radius // 2)
-    if hit is None:
-        return x, y
-    labels, _ = ndimage.label(ink)
-    blob = labels == labels[hit[1], hit[0]]
-    touches_edge = blob[0].any() or blob[-1].any() or blob[:, 0].any() or blob[:, -1].any()
-    if touches_edge:
-        return x, y
-    cy, cx = ndimage.center_of_mass(blob)
-    return x0 + cx, y0 + cy
 
 
 def trace_curve(pixels, x, y, tolerance=45, n_points=40):
@@ -330,13 +305,22 @@ def crop_box(size, zoom, centre):
     return (left, top, left + view_w, top + view_h)
 
 
-def draw_overlay(view, box, scale, datasets, active, cal_points, corners):
-    """Draw datasets, calibration points and perspective corners onto a view image."""
+def draw_overlay(view, box, scale, datasets, active, cal_points, corners, grid=()):
+    """Draw the grid, datasets, calibration points and perspective corners onto a view image."""
     draw = ImageDraw.Draw(view)
     font = ImageFont.load_default(size=15)
 
     def to_view(p):
         return ((p[0] - box[0]) * scale, (p[1] - box[1]) * scale)
+
+    for start, end, label, axis in grid:
+        a, b = to_view(start), to_view(end)
+        draw.line((*a, *b), fill="#9fb8ec", width=1)
+        # Label x lines at their lower end and y lines at their left end.
+        spot = max(a, b, key=lambda p: p[1]) if axis == "x" else min(a, b, key=lambda p: p[0])
+        spot = (min(max(spot[0], 4), view.width - 40), min(max(spot[1], 4), view.height - 20))
+        draw.text(spot, label, fill="#2d5bb8", font=font, stroke_width=3, stroke_fill="white",
+                  anchor="lb" if axis == "x" else "lt")
 
     for i, dataset in enumerate(datasets):
         r = 6 if i == active else 4

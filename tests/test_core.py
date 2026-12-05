@@ -183,19 +183,6 @@ def test_graph_calibration_reads_back_its_own_data():
     assert x[0] == pytest.approx(truth["X2"][1]) and y[1] == pytest.approx(truth["Y2"][1])
 
 
-def test_snap_to_marker_finds_centre():
-    image = Image.new("RGB", (100, 100), "white")
-    ImageDraw.Draw(image).ellipse((40, 50, 50, 60), fill="red")
-    x, y = it.snap_to_marker(np.asarray(image), 47, 52, radius=12)
-    assert (x, y) == pytest.approx((45, 55), abs=0.6)
-
-
-def test_snap_leaves_lines_alone():
-    image = Image.new("RGB", (100, 100), "white")
-    ImageDraw.Draw(image).line((0, 50, 100, 50), fill="black", width=3)
-    assert it.snap_to_marker(np.asarray(image), 30, 51, radius=10) == (30, 51)
-
-
 def test_trace_curve_follows_sine():
     image = Image.new("RGB", (400, 300), "white")
     xs = np.arange(20, 380)
@@ -257,3 +244,28 @@ def test_short_log_axis_still_calibrates():
 def test_perspective_rejects_folded_quads(corners):
     with pytest.raises(ValueError):
         it.fix_perspective(grid_image(), corners)
+
+
+def test_nice_step():
+    assert [cal.nice_step(s) for s in (10, 8, 100, 0.3)] == [2, 2, 20, 0.05]
+
+
+def test_grid_lines_follow_calibration():
+    c = make_calibration(angle=10)  # x: 0..10 over 300 px, y: 0..5 over 300 px
+    lines = c.grid((800, 600), x_step=2)
+    xs = [line for line in lines if line[3] == "x"]
+    assert "4" in [label for *_, label, _ in xs]
+    start, end, label, _ = next(line for line in xs if line[2] == "4")
+    x_values, _ = c.to_data([start, end])
+    assert np.allclose(x_values, 4)  # every point of the line reads x = 4
+
+
+def test_grid_on_log_axis_uses_powers_of_ten():
+    c = make_calibration("Log", "Linear")
+    labels = [label for *_, label, axis in c.grid((800, 600)) if axis == "x"]
+    assert {"1", "10", "100"} <= set(labels)
+
+
+def test_grid_refuses_tiny_interval():
+    c = make_calibration()
+    assert [line for line in c.grid((800, 600), x_step=0.001) if line[3] == "x"] == []

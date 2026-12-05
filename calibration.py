@@ -119,6 +119,38 @@ class Calibration:
         t = self.y.to_fraction(y_values) - self.y_offset
         return self.origin + np.column_stack([s, t]) @ self.matrix.T
 
+    def grid(self, size, x_step=None, y_step=None):
+        """Estimated grid lines over an image of `size` (w, h).
+
+        Returns [(start pixel, end pixel, label, "x" or "y"), ...]. Lines are
+        worked out in fraction space (0 at point 1, 1 at point 2), so they
+        follow rotated, skewed and log axes. Date axes get no grid.
+        """
+        w, h = size
+        corners = np.array([(0, 0), (w, 0), (0, h), (w, h)], float)
+        st = (corners - self.origin) @ self.inverse.T
+        s_range = (st[:, 0].min(), st[:, 0].max())
+        t_range = (st[:, 1].min() + self.y_offset, st[:, 1].max() + self.y_offset)
+
+        def pixel(s, t):
+            return tuple(self.origin + self.matrix @ np.array([s, t - self.y_offset]))
+
+        lines = []
+        for axis, step, frac_range, name in ((self.x, x_step, s_range, "x"), (self.y, y_step, t_range, "y")):
+            if axis.scale == DATE:
+                continue
+            with np.errstate(divide="ignore", invalid="ignore"):
+                low, high = sorted(axis.from_fraction(frac_range))
+            if not (np.isfinite(low) and np.isfinite(high)) or (axis.scale == "Log" and low <= 0):
+                continue
+            for value in grid_values(axis, low, high, step):
+                f = float(axis.to_fraction(value))
+                if name == "x":
+                    lines.append((pixel(f, t_range[0]), pixel(f, t_range[1]), f"{value:g}", name))
+                else:
+                    lines.append((pixel(s_range[0], f), pixel(s_range[1], f), f"{value:g}", name))
+        return lines
+
     def rounded_data(self, pixels):
         """Like to_data, but rounded to what one pixel can actually resolve."""
         pixels = np.asarray(pixels, float).reshape(-1, 2)
@@ -135,6 +167,28 @@ class Calibration:
                 digits = np.where(good, -np.floor(np.log10(np.where(good, change, 1))), 6).astype(int)
             results.append(np.array([round(v, d) if np.isfinite(v) else v for v, d in zip(values, digits)]))
         return results[0], results[1]
+
+
+def nice_step(span, lines=6):
+    """A round grid interval (1, 2 or 5 times a power of ten) giving about `lines` lines."""
+    raw = abs(span) / lines
+    power = 10.0 ** np.floor(np.log10(raw))
+    return next(m * power for m in (1, 2, 5, 10) if raw <= m * power * (1 + 1e-9))
+
+
+def grid_values(axis, low, high, step=None, most=60):
+    """Values between low and high where grid lines go. Log axes use every power of ten."""
+    if axis.scale == "Log":
+        powers = np.arange(np.ceil(np.log10(low)), np.floor(np.log10(high)) + 1)
+        values = 10.0**powers
+    else:
+        step = step or nice_step(axis.values[1] - axis.values[0])
+        first = np.ceil(low / step - 1e-9) * step
+        count = int(np.floor((high - first) / step + 1e-9)) + 1
+        if count > most:
+            return []  # interval too small for this graph: no grid rather than a mess
+        values = first + step * np.arange(max(count, 0))
+    return [float(v) for v in values]
 
 
 @dataclass

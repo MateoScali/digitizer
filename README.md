@@ -17,7 +17,9 @@ Extra features:
 - **Auto-straighten:** fixes tilts up to 45°, even on unevenly lit photos.
 - **Fix angle:** click the four corners of any rectangle in a photo taken at an angle.
 - **Auto-detect axes and ticks:** refuses with a clear message instead of guessing on messy photos.
-- **Snapping and rounding:** clicks snap to marker centres and to detected ticks, and values are
+- **Estimated grid:** after calibrating, grid lines with their values are drawn on the graph
+  (automatic spacing, or type your own like 10 or 20), so you can see the calibration is right.
+- **Tick snapping and rounding:** calibration clicks snap to detected ticks, and values are
   rounded to what one pixel can actually resolve.
 - **Trace:** follows a coloured curve from a single click.
 - **Default-value warning:** you're warned if the calibration values are still the defaults.
@@ -29,7 +31,7 @@ Extra features:
 | --- | --- |
 | `app.py` | The single Streamlit page |
 | `calibration.py` | Axis scales, pixel to data maths, CSV export |
-| `image_tools.py` | Loading, straightening, perspective, axis detection, snapping, tracing, drawing |
+| `image_tools.py` | Loading, straightening, perspective, axis detection, tracing, drawing |
 | `graphing.py` | matplotlib graphs for the Graph from CSV panel and the sample graph |
 | `.streamlit/config.toml` | Theme (style-guide look, Lato) |
 | `tests/` | pytest tests for the maths and an end-to-end run of the page |
