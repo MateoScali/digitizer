@@ -226,7 +226,20 @@ def test_default_values_warning(app):
     calibrated_sample(fake, run)
     run()
     warnings = [args[0] for name, args in fake.shown if name == "warning"]
-    assert any("still the defaults" in w for w in warnings)
+    assert any("still have the starting values" in w for w in warnings)
+
+
+def test_misplaced_x1_is_flagged(app):
+    """Like the user's screenshot: X1 clicked on a curve instead of an x-axis tick."""
+    fake, run = app
+    page, truth = calibrated_sample(fake, run)
+    ss = fake.session_state
+    for name, value in (("X1", "0"), ("X2", "10"), ("Y1", "0"), ("Y2", "8")):
+        ss[name] = value
+    ss.cal_px["X1"] = (440.0, 200.0)  # up on the graph, not on the axis
+    run()
+    warnings = [args[0] for name, args in fake.shown if name == "warning"]
+    assert any("not about 90°" in w for w in warnings)
 
 
 def test_zoom_maps_clicks_correctly(app):

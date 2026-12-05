@@ -274,3 +274,8 @@ def test_grid_labels_only_where_lines_cross_the_view():
     assert it.label_spot((50, 0), (50, 300), "x", (400, 300)) == (50, 294)
     assert it.label_spot((500, 0), (500, 300), "x", (400, 300)) is None  # off to the right
     assert it.label_spot((0, 80), (400, 80), "y", (400, 300)) == (6, 80)
+
+
+@pytest.mark.parametrize("angle, skew", [(0, 0), (25, 0), (0, 8)])
+def test_axis_angle(angle, skew):
+    assert make_calibration(angle=angle, skew=skew).axis_angle == pytest.approx(90 - skew)

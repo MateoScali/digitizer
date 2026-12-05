@@ -116,6 +116,9 @@ class Calibration:
         sin_angle = np.linalg.det(self.matrix) / (np.linalg.norm(a) * np.linalg.norm(b))
         if abs(sin_angle) < 0.05:
             raise ValueError("The X and Y calibration lines are (nearly) parallel.")
+        # Angle between the X1->X2 and Y1->Y2 lines: about 90 degrees on a real graph.
+        cos_angle = abs(np.dot(a, b)) / (np.linalg.norm(a) * np.linalg.norm(b))
+        self.axis_angle = float(np.degrees(np.arccos(min(cos_angle, 1.0))))
         self.inverse = np.linalg.inv(self.matrix)
         self.origin = np.asarray(x_axis.pixels[0], float)
         # Y fractions are measured from Y1, not X1, so remember the offset.

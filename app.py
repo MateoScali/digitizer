@@ -303,8 +303,10 @@ def current_calibration():
         return None, str(error)
 
 
-def using_defaults():
-    return all(ss[name].strip() == value for name, value in cal.DEFAULT_VALUES.items())
+def default_axes():
+    """Axes whose two values are still exactly the starting 0 and 1."""
+    return [axis for axis in ("X", "Y")
+            if all(ss[f"{axis}{i}"].strip() == cal.DEFAULT_VALUES[f"{axis}{i}"] for i in (1, 2))]
 
 
 # ------------------------------------------------------------------ page: a workbench
@@ -392,7 +394,7 @@ def graph_card(calibration):
         view = zoomed_view(ss.image_id, box, VIEW_WIDTH, image).copy()
         scale = view.width / (box[2] - box[0])
         grid = []
-        if calibration is not None and ss.show_grid:
+        if calibration is not None and ss.show_grid and not default_axes():
             grid = calibration.grid(image.size, ss.grid_x or None, ss.grid_y or None)
         it.draw_overlay(view, box, scale, ss.datasets, ss.active, ss.cal_px, ss.corners, grid)
         ss.view = {"box": box, "scale": scale, "width": view.width}
@@ -570,8 +572,13 @@ def status_box(calibration, problem):
         st.info("Step 1: open a graph.")
     elif calibration is None:
         st.info(f"Step 2: with the Calibrate tool click X1, X2, Y1 and Y2, then type their values. {problem}")
-    elif using_defaults():
-        st.warning("The axis values are still the defaults (0, 1, 0, 1). Type the real tick values.")
+    elif default_axes():
+        names = " and ".join(f"{a}1/{a}2" for a in default_axes())
+        st.warning(f"{names} still have the starting values 0 and 1. Type the values of the ticks you "
+                   "clicked (if they really are 0 and 1, type 0.0 and 1.0). The grid appears after that.")
+    elif abs(calibration.axis_angle - 90) > 15:
+        st.warning(f"The X1–X2 line and the Y1–Y2 line are {calibration.axis_angle:.0f}° apart, not about "
+                   "90°. Check that X1 and X2 are ticks on the x axis and Y1 and Y2 are ticks on the y axis.")
     elif points == 0:
         st.info("Step 3: pick Add point and click the points on the graph.")
     else:
