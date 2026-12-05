@@ -52,6 +52,9 @@ class FakeStreamlit(types.ModuleType):
     def container(self, **kwargs):
         return self
 
+    def popover(self, *args, **kwargs):
+        return self
+
     # caching: plain pass-through
     def cache_data(self, *args, **kwargs):
         return lambda f: f
@@ -157,8 +160,7 @@ def calibrated_sample(fake, run):
 def test_first_run_without_image(app):
     fake, run = app
     run()
-    infos = [args[0] for name, args in fake.shown if name == "info"]
-    assert any(text.startswith("Upload a graph") for text in infos)
+    assert any(name == "file_uploader" or "welcome" in str(args) for name, args in fake.shown)
 
 
 def test_full_workflow(app):
@@ -223,6 +225,7 @@ def test_full_workflow(app):
 def test_default_values_warning(app):
     fake, run = app
     calibrated_sample(fake, run)
+    fake.session_state.window = "export.csv"
     run()
     warnings = [args[0] for name, args in fake.shown if name == "warning"]
     assert any("still the defaults" in w for w in warnings)
@@ -266,6 +269,7 @@ def test_csv_tab_send_to_digitizer(app, monkeypatch):
     upload = types.SimpleNamespace(getvalue=lambda: data, name="d.csv", file_id="1")
     pick = lambda label, **kw: upload if "CSV" in label else None  # noqa: E731
     monkeypatch.setattr(fake, "file_uploader", pick, raising=False)
+    fake.session_state.window = "csv2graph.exe"
     page = run()
     images = [args for name, args in fake.shown if name == "image"]
     assert images, "graph should be drawn"
@@ -273,7 +277,7 @@ def test_csv_tab_send_to_digitizer(app, monkeypatch):
     png, marks = page["make_graph"](series, "t", "a", False, False, "Lines")
     page["send_to_digitizer"](png, marks, "t", "a", False, False)
     calibration, problem = page["current_calibration"]()
-    assert problem is None
+    assert problem is None and fake.session_state.window == "axes.cfg"
     x, y = calibration.to_data([marks["X2"][0]])
     assert x[0] == pytest.approx(marks["X2"][1])
 
@@ -286,6 +290,7 @@ def test_csv_download_works_without_session_state(app, monkeypatch):
     record = lambda label, data, **kw: downloads.append(data)  # noqa: E731
     monkeypatch.setattr(fake, "download_button", record, raising=False)
     fake.session_state.mode = "Add points"
+    fake.session_state.window = "export.csv"
     run()
     saved = dict(fake.session_state)
     fake.session_state.clear()  # what the download thread sees

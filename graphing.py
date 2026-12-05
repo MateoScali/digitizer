@@ -11,7 +11,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-PALETTE = ["#5b7cfa", "#a35cff", "#ff5a6e", "#22c1ee", "#ffa53d", "#3ddc97", "#f472d0", "#c3c8f5"]
+# Retro desktop colours, with a matching emoji dot for each (used in the dataset list).
+PALETTE = ["#2a8fc6", "#ea5b2e", "#ecb73a", "#f59bab", "#4caf7a", "#8a6fd1", "#1e1b2e", "#a0643c"]
+DOTS = ["🔵", "🟠", "🟡", "🩷", "🟢", "🟣", "⚫", "🟤"]
+PAPER = "#fbf7f0"
 DPI = 110
 
 
@@ -20,13 +23,19 @@ def colour(i):
     return PALETTE[i % len(PALETTE)]
 
 
+def dot(hex_colour):
+    """Emoji dot that matches a palette colour."""
+    return DOTS[PALETTE.index(hex_colour)] if hex_colour in PALETTE else "⚪"
+
+
 def plot_series(series, x_label, y_label, x_log=False, y_log=False, style="Lines and markers"):
     """Draw [(name, x, y), ...] on one graph.
 
     Returns (png bytes, calibration) where calibration maps "X1".."Y2" to
     (pixel, value) for the outermost ticks, ready for the digitizer.
     """
-    fig, ax = plt.subplots(figsize=(8, 5), dpi=DPI)
+    fig, ax = plt.subplots(figsize=(8, 5), dpi=DPI, facecolor=PAPER)
+    ax.set_facecolor(PAPER)
     line = {"Lines": "-", "Markers": "none", "Lines and markers": "-"}[style]
     marker = None if style == "Lines" else "o"
     for i, (name, x, y) in enumerate(series):
@@ -65,7 +74,7 @@ def plot_series(series, x_label, y_label, x_log=False, y_log=False, style="Lines
         calibration[name] = ((float(px), float(height - py)), float(value))
 
     buffer = io.BytesIO()
-    fig.savefig(buffer, format="png", dpi=DPI, facecolor="white")
+    fig.savefig(buffer, format="png", dpi=DPI, facecolor=PAPER)
     plt.close(fig)
     return buffer.getvalue(), calibration
 

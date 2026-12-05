@@ -1,34 +1,52 @@
-# Dark navy dashboard look (based on the reference design): rounded cards,
-# blue / violet accents, Montserrat everywhere (regular weights only, no italics).
+# Retro desktop look: a grey desktop (sidebar) with cream windows, dark ink
+# outlines and bright title bars. Quicksand everywhere (regular weights only, no italics).
 
 [theme]
-base = "dark"
-primaryColor = "#5b7cfa"
-backgroundColor = "#1f2244"
-secondaryBackgroundColor = "#2a2f5b"
-textColor = "#e6e8ff"
-borderColor = "#363b6e"
-linkColor = "#8ea6ff"
+base = "light"
+primaryColor = "#ea5b2e"
+backgroundColor = "#efe6da"
+secondaryBackgroundColor = "#fbf7f0"
+textColor = "#1e1b2e"
+borderColor = "#1e1b2e"
+linkColor = "#2a8fc6"
 showWidgetBorder = true
-showSidebarBorder = false
-baseRadius = "0.9rem"
-buttonRadius = "0.75rem"
-font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
-headingFont = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
-headingFontWeights = [700, 600, 600, 600, 600, 600]
-metricValueFontWeight = 700
-blueColor = "#5b7cfa"
-violetColor = "#a35cff"
-redColor = "#ff5a6e"
-greenColor = "#3ddc97"
-orangeColor = "#ffa53d"
-dataframeHeaderBackgroundColor = "#262a52"
-chartCategoricalColors = ["#5b7cfa", "#a35cff", "#ff5a6e", "#22c1ee", "#ffa53d", "#3ddc97"]
+showSidebarBorder = true
+baseRadius = "0.4rem"
+buttonRadius = "0.4rem"
+font = "Quicksand:https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap"
+headingFont = "Quicksand:https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap"
+baseFontWeight = 500
+headingFontWeights = [700, 700, 700, 700, 700, 700]
+
+# Title bars and dialogs use solid colours with dark text, like the reference.
+redColor = "#ea5b2e"
+orangeColor = "#f08a4b"
+yellowColor = "#ecb73a"
+blueColor = "#2a8fc6"
+greenColor = "#4caf7a"
+violetColor = "#f59bab"
+redBackgroundColor = "#ea5b2e"
+orangeBackgroundColor = "#f4a37c"
+yellowBackgroundColor = "#ecb73a"
+blueBackgroundColor = "#2a8fc6"
+greenBackgroundColor = "#8fd1a8"
+violetBackgroundColor = "#f59bab"
+grayBackgroundColor = "#d9cfc3"
+redTextColor = "#1e1b2e"
+orangeTextColor = "#1e1b2e"
+yellowTextColor = "#1e1b2e"
+blueTextColor = "#1e1b2e"
+greenTextColor = "#1e1b2e"
+violetTextColor = "#1e1b2e"
+dataframeHeaderBackgroundColor = "#ecb73a"
+dataframeBorderColor = "#1e1b2e"
+chartCategoricalColors = ["#2a8fc6", "#ea5b2e", "#ecb73a", "#f59bab", "#4caf7a", "#8a6fd1"]
 
 [theme.sidebar]
-backgroundColor = "#181b37"
-secondaryBackgroundColor = "#252a52"
-borderColor = "#2c3160"
+backgroundColor = "#857c82"
+secondaryBackgroundColor = "#efe6da"
+textColor = "#1e1b2e"
+borderColor = "#1e1b2e"
 
 [server]
 maxUploadSize = 50

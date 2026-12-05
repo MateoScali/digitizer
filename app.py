@@ -36,6 +36,7 @@ def init_state():
         "mode": MODES[0], "zoom": 1.0, "centre": None, "view": None, "version": 0, "messages": [],
         "x_name": "x", "y_name": "y", "x_scale": "Linear", "y_scale": "Linear",
         "snap": True, "rounding": True, "trace_tol": 45, "trace_n": 40, "new_name": "",
+        "window": "photo.jpeg",
         **cal.DEFAULT_VALUES,
     }
     for key, value in defaults.items():
@@ -202,6 +203,17 @@ def pick_target():
     ss.cal_target = ss.cal_pick or ss.cal_target
 
 
+def open_window(name):
+    ss.window = name
+
+
+def empty_trash():
+    for dataset in ss.datasets:
+        dataset.points = []
+    ss.version += 1
+    say("success", "Trash emptied: every point was deleted.")
+
+
 def mode_changed():
     ss.corners = []  # half-finished perspective corners would surprise the user later
 
@@ -233,12 +245,12 @@ def delete_dataset():
 
 
 def send_to_digitizer(png, calibration_points, x_label, y_label, x_log, y_log):
-    set_image(it.load_image(png), "Graph sent to the Digitizer tab, already calibrated.")
+    set_image(it.load_image(png), "Graph sent to the viewer, already calibrated.")
     for name, (pixel, value) in calibration_points.items():
         ss.cal_px[name], ss[name] = pixel, f"{value:.15g}"
     ss.x_name, ss.y_name = x_label, y_label
     ss.x_scale, ss.y_scale = ("Log" if x_log else "Linear"), ("Log" if y_log else "Linear")
-    ss.tab = "Digitizer"
+    ss.window = "axes.cfg"  # show the filled-in calibration
 
 
 # ------------------------------------------------------------------ calibration
@@ -266,62 +278,125 @@ def using_defaults():
     return all(ss[name].strip() == value for name, value in cal.DEFAULT_VALUES.items())
 
 
-# ------------------------------------------------------------------ page sections
+# ------------------------------------------------------------------ windows
+#
+# The page looks like a retro desktop: the sidebar holds desktop icons and
+# every tool lives in a "window" (a bordered container with a coloured title bar).
 
 
-def sidebar():
-    with st.sidebar:
-        st.subheader("1 · Image")
-        upload = st.file_uploader(
-            "Graph image", type=["png", "jpg", "jpeg", "gif", "tif", "tiff"],
-            help="Colour or greyscale. Big photos are shrunk to 2400 px to stay fast.",
-        )
-        if upload is not None and upload.file_id != ss.upload_id:
-            ss.upload_id = upload.file_id
-            set_image(load_upload(upload.getvalue()), f"Loaded {upload.name}.")
-        st.button("Try a sample graph", on_click=load_sample, width="stretch")
-        if ss.image is None:
-            return
-
-        st.subheader("2 · Straighten")
-        st.button("Auto-straighten", on_click=auto_straighten, width="stretch",
-                  help="Finds tilts up to 45°, even on unevenly lit photos.")
-        left, right = st.columns([3, 2], vertical_alignment="bottom")
-        left.number_input("Rotate by (°)", -45.0, 45.0, 0.0, 0.5, key="manual_angle", persist_state="page")
-        right.button("Rotate", on_click=manual_rotate, width="stretch")
-        st.caption("Photo taken at an angle? Choose the Perspective click mode and click the "
-                   "four corners of any rectangle (e.g. the plot frame).")
-        st.button("Undo all fixes", on_click=undo_fixes, width="stretch")
-
-        st.subheader("3 · Axes")
-        left, right = st.columns(2)
-        left.text_input("X axis name", key="x_name", persist_state="page")
-        right.text_input("Y axis name", key="y_name", persist_state="page")
-        left.selectbox("X scale", list(cal.SCALES), key="x_scale", persist_state="page")
-        right.selectbox("Y scale", list(cal.SCALES), key="y_scale", persist_state="page")
-        for column, names in zip((left, right), (("X1", "X2"), ("Y1", "Y2"))):
-            for name in names:
-                column.text_input(f"{name} value", key=name, persist_state="page")
-        status = "  ".join(f"{n} {'✓' if ss.cal_px[n] else '–'}" for n in CAL_NAMES)
-        st.caption(f"Clicked: {status}")
-        st.button("Auto-detect axes and ticks", on_click=auto_detect_axes, width="stretch")
-        st.button("Clear calibration", on_click=clear_calibration, width="stretch")
+def window(title, colour, icon):
+    """A bordered box with a retro title bar; use it in a `with` block."""
+    box = st.container(border=True)
+    left, right = box.columns([4, 1], vertical_alignment="center")
+    left.markdown(f"**:{colour}-background[{icon} {title}]**")
+    right.markdown("○ ▁ ✕", text_alignment="right")
+    return box
 
 
-def metrics_row(calibration):
+def image_window():
+    """photo.jpeg: load a graph and straighten it."""
+    upload = st.file_uploader(
+        "Open a graph (png, jpg, gif, tiff)", type=["png", "jpg", "jpeg", "gif", "tif", "tiff"],
+        help="Colour or greyscale. Big photos are shrunk to 2400 px to stay fast.",
+    )
+    if upload is not None and upload.file_id != ss.upload_id:
+        ss.upload_id = upload.file_id
+        set_image(load_upload(upload.getvalue()), f"Loaded {upload.name}.")
+    st.button("Open the sample graph", icon="🎁", on_click=load_sample, width="stretch")
+    if ss.image is None:
+        return
+    st.divider()
+    st.button("Auto-straighten", icon="📏", on_click=auto_straighten, width="stretch",
+              help="Finds tilts up to 45°, even on unevenly lit photos.")
+    left, right = st.columns([3, 2], vertical_alignment="bottom")
+    left.number_input("Rotate by (°)", -45.0, 45.0, 0.0, 0.5, key="manual_angle", persist_state="page")
+    right.button("Rotate", on_click=manual_rotate, width="stretch")
+    st.caption("Photo taken at an angle? Pick the Perspective tool in the viewer and click the "
+               "four corners of any rectangle, such as the plot frame.")
+    st.button("Undo all fixes", icon="↩️", on_click=undo_fixes, width="stretch")
+
+
+def axes_window():
+    """axes.cfg: names, scales and the four calibration values."""
+    left, right = st.columns(2)
+    for column, axis in zip((left, right), ("x", "y")):
+        column.text_input(f"{axis.upper()} axis name", key=f"{axis}_name", persist_state="page")
+        column.selectbox(f"{axis.upper()} scale", list(cal.SCALES), key=f"{axis}_scale", persist_state="page")
+        for name in (f"{axis.upper()}1", f"{axis.upper()}2"):
+            mark = "✅" if ss.cal_px[name] else "⬜"
+            column.text_input(f"{mark} {name} value", key=name, persist_state="page")
+    st.caption("✅ means the point is clicked. Use the Calibrate tool in the viewer to click them.")
+    st.button("Auto-detect axes and ticks", icon="🔎", on_click=auto_detect_axes, width="stretch")
+    st.button("Clear calibration", icon="🧽", on_click=clear_calibration, width="stretch")
+
+
+def datasets_window():
+    """datasets: a chat-style list of datasets plus the clicking options."""
+    for dataset in ss.datasets:
+        st.markdown(f"{graphing.dot(dataset.colour)} **{dataset.name}** · {len(dataset.points)} points")
+    st.selectbox("Clicks go into", range(len(ss.datasets)), key="active", persist_state="page",
+                 format_func=lambda i: f"{graphing.dot(ss.datasets[i].colour)} {ss.datasets[i].name}")
+    left, right = st.columns([3, 2], vertical_alignment="bottom")
+    left.text_input("New dataset", key="new_name", persist_state="page",
+                    placeholder=f"Dataset {len(ss.datasets) + 1}")
+    right.button("Add", on_click=add_dataset, width="stretch", type="primary")
+    left, right = st.columns(2)
+    left.button("Undo point", on_click=undo_point, width="stretch", icon="↩️")
+    right.button("Delete set", on_click=delete_dataset, width="stretch", icon="❌")
+    st.divider()
+    st.toggle("Snap to marker centres", key="snap", persist_state="page")
+    st.toggle("Round to pixel precision", key="rounding", persist_state="page")
+    st.slider("Auto-trace colour tolerance", 10, 150, key="trace_tol", persist_state="page")
+    st.slider("Points per trace", 5, 200, key="trace_n", persist_state="page")
+
+
+def export_window(calibration, problem):
+    """export.csv: download the data in the handout's layout."""
+    if calibration is None:
+        st.error(problem)
+        return
+    if using_defaults():
+        st.warning("Calibration values are still the defaults (0, 1, 0, 1). Type the real tick values.")
+    st.caption("Row 1: dataset names · Row 2: axis names · then x, y pairs side by side.")
+    # The file is built only when clicked, on another thread with no session
+    # state, so hand it plain values now.
+    datasets, rounding = list(ss.datasets), ss.rounding
+    st.download_button(
+        "Save digitized_data.csv", lambda: cal.export_csv(datasets, calibration, rounding),
+        file_name="digitized_data.csv", mime="text/csv", type="primary",
+        width="stretch", icon="💾", on_click="ignore",
+    )
+
+
+def help_window():
+    st.markdown(HELP)
+
+
+def info_window(calibration):
+    """Information: progress through the job, like a download dialog."""
     placed = sum(p is not None for p in ss.cal_px.values())
-    cards = [
-        ("Datasets", len(ss.datasets)),
-        ("Points", sum(len(d.points) for d in ss.datasets)),
-        ("Calibration", "Ready" if calibration else f"{placed} of 4"),
-        ("Zoom", f"{ss.zoom:g}×"),
-    ]
-    for column, (label, value) in zip(st.columns(len(cards)), cards):
-        column.metric(label, value, border=True)
+    points = sum(len(d.points) for d in ss.datasets)
+    steps = [ss.image is not None, calibration is not None, points > 0]
+    labels = ["open a graph", "calibrate the axes", "click some points", "export the CSV"]
+    done = sum(steps)
+    st.progress(done / 3, text=f"Digitizing… next: {labels[done]}")
+    st.markdown(f"📍 {placed} of 4 calibration points  \n"
+                f"📁 {len(ss.datasets)} datasets · {points} points  \n"
+                f"🔍 zoom {ss.zoom:g}×")
 
 
-def canvas():
-    """Draw the (zoomed) image with every mark on it and listen for clicks."""
+def viewer_window():
+    """The graph with every mark on it; clicking does whatever tool is picked."""
+    left, right = st.columns([3, 2], vertical_alignment="bottom")
+    left.segmented_control("Tool", MODES, key="mode", on_change=mode_changed, persist_state="page")
+    right.slider("Zoom", 1.0, 8.0, step=0.5, key="zoom", persist_state="page")
+    if ss.mode == "Calibrate":
+        ss.cal_pick = ss.cal_target  # the widget only mirrors the stored target
+        st.pills("Next calibration point", CAL_NAMES, key="cal_pick", on_change=pick_target)
+    elif ss.mode == "Perspective":
+        st.caption(f"Corners clicked: {len(ss.corners)} of 4")
+    elif ss.mode == "Zoom centre":
+        st.caption("Click where you want the zoom centred.")
     image = ss.image
     box = it.crop_box(image.size, ss.zoom, ss.centre or (image.width / 2, image.height / 2))
     view = zoomed_view(ss.image_id, box, VIEW_WIDTH, image).copy()
@@ -334,8 +409,8 @@ def canvas():
     )
 
 
-def live_table(calibration):
-    """Editable table of the active dataset; edits move the marks on the image."""
+def table_window(calibration):
+    """table.xls: editable table of the active dataset; edits move the marks on the image."""
     dataset = active_dataset()
     if calibration is None:
         st.caption(f"{len(dataset.points)} points clicked. Finish calibrating to see their values.")
@@ -378,88 +453,20 @@ def live_table(calibration):
     st.rerun()
 
 
-def dataset_panel():
-    with st.container(border=True):
-        st.markdown("**Datasets**")
-        st.selectbox("Active dataset", range(len(ss.datasets)), key="active", persist_state="page",
-                     format_func=lambda i: ss.datasets[i].name)
-        st.caption(f"{len(active_dataset().points)} points in this dataset")
-        left, right = st.columns([3, 2], vertical_alignment="bottom")
-        left.text_input("New dataset name", key="new_name", persist_state="page",
-                        placeholder=f"Dataset {len(ss.datasets) + 1}")
-        right.button("Add", on_click=add_dataset, width="stretch", type="primary")
-        left, right = st.columns(2)
-        left.button("Undo point", on_click=undo_point, width="stretch", icon=":material/undo:")
-        right.button("Delete set", on_click=delete_dataset, width="stretch", icon=":material/delete:")
-    with st.container(border=True):
-        st.markdown("**Clicking**")
-        st.toggle("Snap to marker centres", key="snap", persist_state="page")
-        st.toggle("Round to pixel precision", key="rounding", persist_state="page")
-        st.slider("Trace colour tolerance", 10, 150, key="trace_tol", persist_state="page")
-        st.slider("Points per trace", 5, 200, key="trace_n", persist_state="page")
-
-
-def export_panel(calibration, problem):
-    with st.container(border=True):
-        st.markdown("**Export**")
-        if calibration is None:
-            st.caption(problem)
-            return
-        if using_defaults():
-            st.warning("Calibration values are still the defaults (0, 1, 0, 1). Type the real tick values.")
-        # The file is built only when clicked, on another thread with no session
-        # state, so hand it plain values now.
-        datasets, rounding = list(ss.datasets), ss.rounding
-        st.download_button(
-            "Download CSV", lambda: cal.export_csv(datasets, calibration, rounding),
-            file_name="digitized_data.csv", mime="text/csv", type="primary",
-            width="stretch", icon=":material/download:", on_click="ignore",
-        )
-
-
-def digitizer_tab():
-    show_messages()
-    if ss.image is None:
-        st.info("Upload a graph in the sidebar, try the sample graph, or make one in the CSV tab.")
-        return
-    calibration, problem = current_calibration()
-    metrics_row(calibration)
-    main, side = st.columns([3, 1.15], gap="medium")
-    with main:
-        with st.container(border=True):
-            left, right = st.columns([3, 2], vertical_alignment="bottom")
-            left.segmented_control("Click to", MODES, key="mode", on_change=mode_changed,
-                                   persist_state="page")
-            right.slider("Zoom", 1.0, 8.0, step=0.5, key="zoom", persist_state="page")
-            if ss.mode == "Calibrate":
-                ss.cal_pick = ss.cal_target  # the widget only mirrors the stored target
-                st.pills("Next calibration point", CAL_NAMES, key="cal_pick", on_change=pick_target)
-            elif ss.mode == "Perspective":
-                st.caption(f"Corners clicked: {len(ss.corners)} of 4")
-            elif ss.mode == "Zoom centre":
-                st.caption("Click where you want the zoom centred.")
-            canvas()
-        with st.container(border=True):
-            st.markdown(f"**Live table · {active_dataset().name}**")
-            live_table(calibration)
-    with side:
-        dataset_panel()
-        export_panel(calibration, problem)
-
-
-def csv_tab():
-    data = st.file_uploader("Upload a CSV", type=["csv"], key="csv_file")
-    if data is None:
-        st.info("Upload any CSV with numeric columns, or a CSV exported from the digitizer.")
-        return
-    try:
-        raw, table = read_csv(data.getvalue())
-    except (ValueError, pd.errors.ParserError) as error:  # EmptyDataError is a ValueError
-        st.error(f"Could not read that CSV: {error}")
-        return
-    exported = cal.read_digitizer_csv(raw)
+def csv_windows():
+    """csv2graph.exe: turn a CSV into a graph and send it to the viewer."""
     left, right = st.columns([1, 2], gap="medium")
-    with left, st.container(border=True):
+    with left, window("csv2graph.exe", "yellow", "📊"):
+        data = st.file_uploader("Open a CSV", type=["csv"], key="csv_file")
+        if data is None:
+            st.caption("Any CSV with numeric columns, or a CSV saved from export.csv.")
+            return
+        try:
+            raw, table = read_csv(data.getvalue())
+        except (ValueError, pd.errors.ParserError) as error:  # EmptyDataError is a ValueError
+            st.error(f"Could not read that CSV: {error}")
+            return
+        exported = cal.read_digitizer_csv(raw)
         if exported:
             st.success(f"Digitizer export with {len(exported)} datasets.")
             series = tuple((name, tuple(x), tuple(y)) for name, _, _, x, y in exported)
@@ -482,39 +489,93 @@ def csv_tab():
         style = st.radio("Style", ["Lines and markers", "Lines", "Markers"], horizontal=True)
         x_log, y_log = st.toggle("Log x axis"), st.toggle("Log y axis")
     png, calibration_points = make_graph(series, x_label, y_label, x_log, y_log, style)
-    with right, st.container(border=True):
+    with right, window("graph.png", "blue", "🖼️"):
         st.image(png, width="stretch")
         a, b = st.columns(2)
-        a.download_button("Download PNG", png, "graph.png", "image/png", width="stretch", on_click="ignore")
-        b.button("Send to digitizer", type="primary", width="stretch", on_click=send_to_digitizer,
-                 args=(png, calibration_points, x_label, y_label, x_log, y_log))
+        a.download_button("Save graph.png", png, "graph.png", "image/png", width="stretch",
+                          icon="💾", on_click="ignore")
+        b.button("Send to the viewer", type="primary", width="stretch", icon="📨",
+                 on_click=send_to_digitizer, args=(png, calibration_points, x_label, y_label, x_log, y_log))
 
 
 HELP = """
-1. **Load a graph** in the sidebar (png, jpg, gif or tiff), or try the sample graph.
+1. **Open a graph** in photo.jpeg (png, jpg, gif or tiff), or open the sample graph.
 2. **Straighten** a tilted scan with Auto-straighten, or fix a photo taken at an angle with the
-   Perspective click mode (click the four corners of the plot frame).
-3. **Calibrate**: choose the Calibrate click mode and click X1, X2 (two ticks on the x axis) and
-   Y1, Y2 (two ticks on the y axis). Type their values in the sidebar and pick each axis scale.
+   Perspective tool (click the four corners of the plot frame).
+3. **Calibrate**: pick the Calibrate tool and click X1, X2 (two ticks on the x axis) and
+   Y1, Y2 (two ticks on the y axis). Type their values in axes.cfg and pick each axis scale.
    Auto-detect can place the four points for you on clean graphs.
-4. **Digitize**: pick or add a dataset, then click points (they snap to marker centres), or use
-   Auto-trace and click once on a coloured curve.
-5. **Check** the live table: edit a value and the mark moves on the image. Zoom in for accuracy.
-6. **Export** the CSV: row 1 has dataset names, row 2 the axis names, then x, y pairs.
+4. **Digitize**: pick or add a dataset in datasets, then click points (they snap to marker
+   centres), or use Auto-trace and click once on a coloured curve.
+5. **Check** table.xls: edit a value and the mark moves on the image. Zoom in for accuracy.
+6. **Export** with export.csv: row 1 has dataset names, row 2 the axis names, then x, y pairs.
 
-The CSV to graph tab turns a CSV into a graph, and can send it here already calibrated, which is a
-quick way to check the digitizer's accuracy.
+csv2graph.exe turns a CSV into a graph and can send it to the viewer already calibrated,
+which is a quick way to check the digitizer's accuracy.
 """
 
+# name: (icon, title-bar colour, function that fills the window)
+WINDOWS = {
+    "photo.jpeg": ("🖼️", "blue", image_window),
+    "axes.cfg": ("📐", "yellow", axes_window),
+    "datasets": ("📁", "red", datasets_window),
+    "export.csv": ("💾", "blue", export_window),
+    "csv2graph.exe": ("📊", "yellow", None),
+    "readme.txt": ("📝", "violet", help_window),
+}
 
-init_state()
-sidebar()
-st.title("Plot Digitizer")
-st.caption("Turn any graph into data you can use")
-# on_change="rerun" makes only the open tab's code run, and lets code switch tabs.
-TAB_NAMES = ["Digitizer", "CSV to graph", "How to use"]
-digitize, from_csv, how_to = st.tabs(TAB_NAMES, key="tab", on_change="rerun")
-for tab, build in ((digitize, digitizer_tab), (from_csv, csv_tab), (how_to, lambda: st.markdown(HELP))):
-    if tab.open is not False:  # None means an older Streamlit: just build every tab
-        with tab:
-            build()
+
+def desktop():
+    """The sidebar is the desktop: one icon per window, plus the trash."""
+    with st.sidebar:
+        st.markdown("#### 🖥️ desktop")
+        columns = st.columns(2)
+        for i, (name, (icon, _, _)) in enumerate(WINDOWS.items()):
+            columns[i % 2].button(
+                name, icon=icon, key=f"icon-{name}", width="stretch", on_click=open_window, args=(name,),
+                type="primary" if ss.window == name else "secondary",
+            )
+        with columns[len(WINDOWS) % 2].popover("trash", icon="🗑️", width="stretch"):
+            st.caption("Deletes every point in every dataset.")
+            st.button("Empty trash", type="primary", on_click=empty_trash)
+        st.caption("Plot Digitizer · NE111")
+
+
+def main():
+    init_state()
+    desktop()
+    left, right = st.columns([3, 2], vertical_alignment="center")
+    left.title("📈 Plot Digitizer")
+    left.caption("Turn any graph into data you can use")
+    calibration, problem = current_calibration()
+    with right, window("Information", "blue", "ℹ️"):
+        info_window(calibration)
+    show_messages()
+
+    if ss.window == "csv2graph.exe":
+        csv_windows()
+        return
+    if ss.image is None:
+        welcome, readme = st.columns([3, 2], gap="medium")
+        with welcome, window("welcome.exe", "red", "👋"):
+            image_window()
+        with readme, window("readme.txt", "violet", "📝"):
+            help_window()
+        return
+
+    big, small = st.columns([2.4, 1], gap="medium")
+    with big:
+        with window("viewer", "blue", "🖥️"):
+            viewer_window()
+        with window(f"table.xls · {active_dataset().name}", "yellow", "🧮"):
+            table_window(calibration)
+    with small:
+        icon, colour, fill = WINDOWS[ss.window]
+        with window(ss.window, colour, icon):
+            if fill is export_window:
+                fill(calibration, problem)
+            else:
+                fill()
+
+
+main()

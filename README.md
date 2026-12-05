@@ -31,7 +31,7 @@ Extra features:
 | `calibration.py` | Axis scales, pixel to data maths, CSV export |
 | `image_tools.py` | Loading, straightening, perspective, axis detection, snapping, tracing, drawing |
 | `graphing.py` | matplotlib graphs for the CSV tab and the sample graph |
-| `.streamlit/config.toml` | Theme (dark navy, Montserrat) |
+| `.streamlit/config.toml` | Theme (retro desktop, Quicksand) |
 | `tests/` | pytest tests for the maths and an end-to-end run of the page |
 
 ## Run locally
