@@ -319,18 +319,19 @@ def header(calibration, problem):
     title.markdown("### :primary[Plot Digitizer]")
     name = f"{ss.image.width} × {ss.image.height} px" if ss.image is not None else "no graph open yet"
     title.caption(f"Turn any graph into data you can use · {name}")
-    undo, open_, export = actions.columns(3)
-    undo.button("Undo", icon=":material/undo:", on_click=undo, width="stretch", disabled=not ss.history,
-                help="Undoes the last change to your points or datasets.")
-    with open_.popover("Open", icon=":material/folder_open:", width="stretch"):
+    undo_col, open_col, export_col = actions.columns(3)
+    undo_col.button("Undo", icon=":material/undo:", on_click=undo, width="stretch", disabled=not ss.history,
+                    help="Undoes the last change to your points or datasets.")
+    with open_col.popover("Open", icon=":material/folder_open:", width="stretch"):
         open_controls("header")
     if calibration is None:
-        export.button("Export CSV", icon=":material/download:", disabled=True, width="stretch", help=problem)
+        export_col.button("Export CSV", icon=":material/download:", disabled=True, width="stretch",
+                          help=problem)
     else:
         # The file is built only when clicked, on another thread with no session
         # state, so hand it plain values now.
         datasets, rounding = list(ss.datasets), ss.rounding
-        export.download_button(
+        export_col.download_button(
             "Export CSV", lambda: cal.export_csv(datasets, calibration, rounding),
             file_name="digitized_data.csv", mime="text/csv", type="primary",
             width="stretch", icon=":material/download:", on_click="ignore",

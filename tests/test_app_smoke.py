@@ -86,7 +86,9 @@ class FakeStreamlit(types.ModuleType):
     def pills(self, label, options, key=None, **kwargs):
         return self._value(key)
 
-    def button(self, *args, **kwargs):
+    def button(self, *args, on_click=None, **kwargs):
+        # Like Streamlit: a callback must really be a function.
+        assert on_click is None or callable(on_click) or on_click in ("rerun", "ignore"), on_click
         return False
 
     download_button = button
