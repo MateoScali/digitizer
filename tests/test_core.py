@@ -269,3 +269,25 @@ def test_grid_on_log_axis_uses_powers_of_ten():
 def test_grid_refuses_tiny_interval():
     c = make_calibration()
     assert [line for line in c.grid((800, 600), x_step=0.001) if line[3] == "x"] == []
+
+
+def test_grid_survives_reciprocal_pole_and_sqrt():
+    rec = cal.Calibration(cal.Axis("x", "Reciprocal (1/v)", (1, 10), ((150, 400), (450, 400))),
+                          cal.Axis("y", "Linear", (0, 1), ((100, 500), (100, 100))))
+    for start, end, *_ in rec.grid((800, 600)):
+        assert np.all(np.isfinite(start + end))
+    sq = cal.Calibration(cal.Axis("x", "Square root", (0, 4), ((150, 400), (450, 400))),
+                         cal.Axis("y", "Linear", (0, 1), ((100, 500), (100, 100))))
+    assert "0" in [label for *_, label, axis in sq.grid((800, 600)) if axis == "x"]
+
+
+def test_auto_grid_ignores_how_close_the_ticks_were():
+    close = cal.Calibration(cal.Axis("x", "Linear", (0, 1), ((150, 400), (180, 400))),
+                            cal.Axis("y", "Linear", (0, 1), ((100, 500), (100, 100))))
+    assert 3 <= len([line for line in close.grid((800, 600)) if line[3] == "x"]) <= 15
+
+
+def test_grid_labels_only_where_lines_cross_the_view():
+    assert it.label_spot((50, 0), (50, 300), "x", (400, 300)) == (50, 294)
+    assert it.label_spot((500, 0), (500, 300), "x", (400, 300)) is None  # off to the right
+    assert it.label_spot((0, 80), (400, 80), "y", (400, 300)) == (6, 80)

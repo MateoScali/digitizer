@@ -488,9 +488,9 @@ def axes_section(calibration):
         st.toggle("Show estimated grid", key="show_grid",
                   help="Grid lines from your calibration. If they sit on the graph's own grid, it's right.")
         left, right = st.columns(2)
-        left.number_input("X grid every", min_value=0.0, key="grid_x", placeholder="auto",
-                          help="e.g. 10 or 20. Leave empty for automatic.")
-        right.number_input("Y grid every", min_value=0.0, key="grid_y", placeholder="auto")
+        left.number_input("X grid every", min_value=0.0, key="grid_x", placeholder="auto", format="%g",
+                          help="e.g. 10 or 20. Leave empty (or 0) for automatic.")
+        right.number_input("Y grid every", min_value=0.0, key="grid_y", placeholder="auto", format="%g")
         st.button("Find the axes for me", icon=":material/auto_fix_high:", on_click=auto_detect_axes,
                   width="stretch")
         st.button("Clear calibration", on_click=clear_calibration, width="stretch")

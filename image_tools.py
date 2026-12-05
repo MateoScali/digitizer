@@ -305,6 +305,22 @@ def crop_box(size, zoom, centre):
     return (left, top, left + view_w, top + view_h)
 
 
+def label_spot(a, b, axis, size, inset=6):
+    """Where a grid line crosses the bottom edge (x lines) or left edge (y lines) of the view.
+
+    Returns None if it doesn't cross inside the view, so off-screen lines get no label.
+    """
+    w, h = size
+    i, edge, other_size = (1, h - inset, w) if axis == "x" else (0, inset, h)
+    if a[i] == b[i]:
+        return None  # line runs along the edge
+    k = (edge - a[i]) / (b[i] - a[i])
+    other = a[1 - i] + k * (b[1 - i] - a[1 - i])
+    if not 0 <= k <= 1 or not inset <= other <= other_size - inset:
+        return None
+    return (other, edge) if axis == "x" else (edge, other)
+
+
 def draw_overlay(view, box, scale, datasets, active, cal_points, corners, grid=()):
     """Draw the grid, datasets, calibration points and perspective corners onto a view image."""
     draw = ImageDraw.Draw(view)
@@ -316,11 +332,10 @@ def draw_overlay(view, box, scale, datasets, active, cal_points, corners, grid=(
     for start, end, label, axis in grid:
         a, b = to_view(start), to_view(end)
         draw.line((*a, *b), fill="#9fb8ec", width=1)
-        # Label x lines at their lower end and y lines at their left end.
-        spot = max(a, b, key=lambda p: p[1]) if axis == "x" else min(a, b, key=lambda p: p[0])
-        spot = (min(max(spot[0], 4), view.width - 40), min(max(spot[1], 4), view.height - 20))
-        draw.text(spot, label, fill="#2d5bb8", font=font, stroke_width=3, stroke_fill="white",
-                  anchor="lb" if axis == "x" else "lt")
+        spot = label_spot(a, b, axis, view.size)
+        if spot is not None:
+            draw.text(spot, label, fill="#2d5bb8", font=font, stroke_width=3, stroke_fill="white",
+                      anchor="mb" if axis == "x" else "lm")
 
     for i, dataset in enumerate(datasets):
         r = 6 if i == active else 4

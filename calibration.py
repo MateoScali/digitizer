@@ -78,6 +78,19 @@ class Axis:
         u1, u2 = forward(np.asarray(self.values, float))
         return (forward(np.asarray(values, float)) - u1) / (u2 - u1)
 
+    def value_range(self, fractions):
+        """(low, high) data values covered by a range of fractions, or None if the
+        range runs past what the scale allows (e.g. through 0 on a reciprocal axis)."""
+        forward, inverse = SCALES[self.scale]
+        u1, u2 = forward(np.asarray(self.values, float))
+        low, high = sorted(u1 + np.asarray(fractions, float) * (u2 - u1))
+        if self.scale == "Square root":
+            low = max(low, 0.0)  # square roots are never negative
+        if (self.scale == "Reciprocal (1/v)" and low <= 0 <= high) or high < low:
+            return None
+        values = sorted(inverse(np.array([low, high])))
+        return tuple(values) if np.all(np.isfinite(values)) else None
+
     def from_fraction(self, fraction):
         """Fraction of the way from point 1 to point 2 -> data values."""
         forward, inverse = SCALES[self.scale]
@@ -137,14 +150,14 @@ class Calibration:
 
         lines = []
         for axis, step, frac_range, name in ((self.x, x_step, s_range, "x"), (self.y, y_step, t_range, "y")):
-            if axis.scale == DATE:
+            value_range = None if axis.scale == DATE else axis.value_range(frac_range)
+            if value_range is None:
                 continue
-            with np.errstate(divide="ignore", invalid="ignore"):
-                low, high = sorted(axis.from_fraction(frac_range))
-            if not (np.isfinite(low) and np.isfinite(high)) or (axis.scale == "Log" and low <= 0):
-                continue
-            for value in grid_values(axis, low, high, step):
-                f = float(axis.to_fraction(value))
+            for value in grid_values(axis, *value_range, step):
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    f = float(axis.to_fraction(value))
+                if not np.isfinite(f):
+                    continue
                 if name == "x":
                     lines.append((pixel(f, t_range[0]), pixel(f, t_range[1]), f"{value:g}", name))
                 else:
@@ -176,19 +189,22 @@ def nice_step(span, lines=6):
     return next(m * power for m in (1, 2, 5, 10) if raw <= m * power * (1 + 1e-9))
 
 
-def grid_values(axis, low, high, step=None, most=60):
-    """Values between low and high where grid lines go. Log axes use every power of ten."""
-    if axis.scale == "Log":
+def grid_values(axis, low, high, step=None, most=200):
+    """Values between low and high where grid lines go.
+
+    Log axes use powers of ten (if at least two fit); otherwise the step is the
+    one typed in, or a round number that gives about six lines.
+    """
+    if axis.scale == "Log" and not step:
         powers = np.arange(np.ceil(np.log10(low)), np.floor(np.log10(high)) + 1)
-        values = 10.0**powers
-    else:
-        step = step or nice_step(axis.values[1] - axis.values[0])
-        first = np.ceil(low / step - 1e-9) * step
-        count = int(np.floor((high - first) / step + 1e-9)) + 1
-        if count > most:
-            return []  # interval too small for this graph: no grid rather than a mess
-        values = first + step * np.arange(max(count, 0))
-    return [float(v) for v in values]
+        if len(powers) >= 2:
+            return [float(v) for v in 10.0**powers[:most]]
+    step = step or nice_step(high - low)
+    first = np.ceil(low / step - 1e-9) * step
+    count = int(np.floor((high - first) / step + 1e-9)) + 1
+    if count > most:
+        return []  # interval too small for this graph: no grid rather than a mess
+    return [float(v) for v in first + step * np.arange(max(count, 0))]
 
 
 @dataclass
