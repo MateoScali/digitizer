@@ -52,6 +52,8 @@ class FakeStreamlit(types.ModuleType):
     def popover(self, *args, **kwargs):
         return self
 
+    expander = popover
+
     # caching: plain pass-through
     def cache_data(self, *args, **kwargs):
         return lambda f: f
@@ -158,7 +160,8 @@ def calibrated_sample(fake, run):
 def test_first_run_without_image(app):
     fake, run = app
     run()
-    assert ("file_uploader", ("Open a graph (png, jpg, gif, tiff)",)) in fake.shown
+    labels = [args[0] for name, args in fake.shown if name == "file_uploader"]
+    assert labels.count("Graph image (png, jpg, gif, tiff)") == 2  # header and welcome card
 
 
 def test_full_workflow(app):
@@ -175,7 +178,7 @@ def test_full_workflow(app):
     assert problem is None
 
     # Click two points whose values we know.
-    ss.mode = "Add points"
+    ss.mode = "Add point"
     ss.snap = False
     targets = calibration.to_pixels([2.0, 6.0], [3.0, 1.5])
     for p in targets:
@@ -185,7 +188,7 @@ def test_full_workflow(app):
     # Auto-trace the second (violet) curve into a new dataset.
     ss.new_name = "Heating"
     page["add_dataset"]()
-    ss.mode = "Auto-trace"
+    ss.mode = "Trace"
     t = 5.0
     click(fake, page, calibration.to_pixels([t], [0.08 * t**2 + 1])[0])
     assert ss.active == 1 and len(ss.datasets[1].points) >= 30, ss.messages
@@ -223,7 +226,6 @@ def test_full_workflow(app):
 def test_default_values_warning(app):
     fake, run = app
     calibrated_sample(fake, run)
-    fake.session_state.window = "export.csv"
     run()
     warnings = [args[0] for name, args in fake.shown if name == "warning"]
     assert any("still the defaults" in w for w in warnings)
@@ -236,7 +238,7 @@ def test_zoom_maps_clicks_correctly(app):
     ss = fake.session_state
     ss.zoom, ss.centre = 4.0, (300.0, 200.0)
     page = run()
-    ss.mode, ss.snap = "Add points", False
+    ss.mode, ss.snap = "Add point", False
     click(fake, page, (310.5, 190.25))
     assert ss.datasets[0].points[-1] == pytest.approx((310.5, 190.25))
 
@@ -252,7 +254,7 @@ def test_image_fixes_clear_points(app):
     page["auto_straighten"]()
     page["undo_fixes"]()
     assert ss.image is ss.original
-    ss.mode = "Perspective"
+    ss.mode = "Fix angle"
     page = run()
     w, h = ss.image.size
     for corner in [(80, 40), (w - 60, 50), (w - 50, h - 60), (70, h - 40)]:
@@ -260,12 +262,11 @@ def test_image_fixes_clear_points(app):
     assert ss.corners == [] and ss.image is not ss.original
 
 
-def test_csv_window_send_to_viewer(app):
+def test_csv_graph_opens_calibrated(app):
     fake, run = app
     table = pd.DataFrame({"t": [1, 2, 3, 4], "a": [1, 4, 9, 16], "b": [2, 3, 4, 5]})
     data = table.to_csv(index=False).encode()
     fake.session_state.csv_file = types.SimpleNamespace(getvalue=lambda: data, name="d.csv")
-    fake.session_state.window = "csv2graph.exe"
     page = run()
     page["keep_csv"]()  # what the uploader's on_change does
     page = run()
@@ -275,7 +276,7 @@ def test_csv_window_send_to_viewer(app):
     png, marks = page["make_graph"](series, "t", "a", False, False, "Lines")
     page["send_to_digitizer"](png, marks, "t", "a", False, False)
     calibration, problem = page["current_calibration"]()
-    assert problem is None and fake.session_state.window == "axes.cfg"
+    assert problem is None and fake.session_state.mode == "Add point"
     x, y = calibration.to_data([marks["X2"][0]])
     assert x[0] == pytest.approx(marks["X2"][1])
 
@@ -287,8 +288,7 @@ def test_csv_download_works_without_session_state(app, monkeypatch):
     downloads = []
     record = lambda label, data, **kw: downloads.append(data)  # noqa: E731
     monkeypatch.setattr(fake, "download_button", record, raising=False)
-    fake.session_state.mode = "Add points"
-    fake.session_state.window = "export.csv"
+    fake.session_state.mode = "Add point"
     run()
     saved = dict(fake.session_state)
     fake.session_state.clear()  # what the download thread sees
@@ -301,7 +301,7 @@ def test_upload_shows_immediately(app):
     fake, run = app
     page = run()
     png, _ = page["graphing"].plot_series(page["graphing"].sample_series(), "t", "T")
-    fake.session_state.graph_file = types.SimpleNamespace(getvalue=lambda: png, name="g.png")
-    page["load_uploaded_image"]()  # Streamlit runs this callback before the page is drawn
+    fake.session_state["graph_file-welcome"] = types.SimpleNamespace(getvalue=lambda: png, name="g.png")
+    page["load_uploaded_image"]("graph_file-welcome")  # Streamlit runs this callback before the page is drawn
     run()
     assert any(name == "canvas" for name, _ in fake.shown)

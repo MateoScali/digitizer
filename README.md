@@ -21,7 +21,7 @@ Extra features:
   rounded to what one pixel can actually resolve.
 - **Auto-trace:** follows a coloured curve from a single click.
 - **Default-value warning:** you're warned if the calibration values are still the defaults.
-- **csv2graph window:** turns a CSV into a graph and can send it to the digitizer already calibrated.
+- **Graph from CSV panel:** turns a CSV into a graph and can send it to the digitizer already calibrated.
 
 ## Files
 
@@ -31,7 +31,7 @@ Extra features:
 | `calibration.py` | Axis scales, pixel to data maths, CSV export |
 | `image_tools.py` | Loading, straightening, perspective, axis detection, snapping, tracing, drawing |
 | `graphing.py` | matplotlib graphs for the CSV tab and the sample graph |
-| `.streamlit/config.toml` | Theme (retro desktop, Quicksand) |
+| `.streamlit/config.toml` | Theme (style-guide look, Lato) |
 | `tests/` | pytest tests for the maths and an end-to-end run of the page |
 
 ## Run locally

@@ -11,10 +11,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-# Retro desktop colours, with a matching emoji dot for each (used in the dataset list).
-PALETTE = ["#2a8fc6", "#ea5b2e", "#ecb73a", "#f59bab", "#4caf7a", "#8a6fd1", "#1e1b2e", "#a0643c"]
-DOTS = ["🔵", "🟠", "🟡", "🩷", "🟢", "🟣", "⚫", "🟤"]
-PAPER = "#fbf7f0"
+# Style-guide colours, with a matching emoji dot for each (used in the dataset lists).
+PALETTE = ["#3f72d9", "#e8388f", "#23a26a", "#ffc12e", "#e0364b", "#8e44ad", "#2d2b3e", "#a0643c"]
+DOTS = ["🔵", "🩷", "🟢", "🟡", "🔴", "🟣", "⚫", "🟤"]
+PAPER = "#ffffff"
 DPI = 110
 
 

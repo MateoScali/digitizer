@@ -342,16 +342,16 @@ def draw_overlay(view, box, scale, datasets, active, cal_points, corners):
         r = 6 if i == active else 4
         for p in dataset.points:
             vx, vy = to_view(p)
-            draw.ellipse((vx - r, vy - r, vx + r, vy + r), fill=dataset.colour, outline="#1e1b2e", width=2)
+            draw.ellipse((vx - r, vy - r, vx + r, vy + r), fill=dataset.colour, outline="#2d2b3e", width=2)
     for name, p in cal_points.items():
         if p is None:
             continue
         vx, vy = to_view(p)
-        colour = "#ea5b2e" if name.startswith("X") else "#2a8fc6"
+        colour = "#e0364b" if name.startswith("X") else "#3f72d9"
         draw.line((vx - 10, vy, vx + 10, vy), fill=colour, width=2)
         draw.line((vx, vy - 10, vx, vy + 10), fill=colour, width=2)
         draw.text((vx + 6, vy - 22), name, fill=colour, font=font, stroke_width=2, stroke_fill="white")
     for p in corners:
         vx, vy = to_view(p)
-        draw.rectangle((vx - 6, vy - 6, vx + 6, vy + 6), outline="#1e1b2e", width=3)
+        draw.rectangle((vx - 6, vy - 6, vx + 6, vy + 6), outline="#2d2b3e", width=3)
     return view
